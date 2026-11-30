@@ -211,7 +211,7 @@ function vCaisse(){
       <div class="acts">${usN?`<button class="btn primary wide" data-a="send">Envoyer la commande (${usN})</button>`:''}
       ${o&&nextCourse(o)!=null?`<button class="btn primary wide" data-a="claim">Réclamer : ${esc(COURSES[nextCourse(o)].toLowerCase())}</button>`:''}
       ${o&&o.lines.some(l=>(l.sent||0)>0&&isSendable(l.pid))?`<button class="btn" data-a="reprint">Réimprimer les bons</button>`:''}
-      <button class="btn" data-a="move" ${o?'':'disabled'}>Table…</button><button class="btn" data-a="hold" ${o?'':'disabled'}>Attente</button><button class="btn warn" data-a="cancel" ${o&&!paid?'':'disabled'}>${S.arm==='cancel'?'Confirmer ?':'Annuler'}</button>
+      ${o&&lines.length&&S.printers&&S.printers.receipt?`<button class="btn" data-a="note">Fiche repas</button>`:''}<button class="btn" data-a="move" ${o?'':'disabled'}>Table…</button><button class="btn" data-a="hold" ${o?'':'disabled'}>Attente</button><button class="btn warn" data-a="cancel" ${o&&!paid?'':'disabled'}>${S.arm==='cancel'?'Confirmer ?':'Annuler'}</button>
       <button class="btn pay wide" data-a="pay" ${lines.length?'':'disabled'}>Encaisser ${eur(t.ttc-paid)}</button></div>
     </div>
   </aside></div>`;
@@ -434,6 +434,13 @@ function jobStatus(bonId){
     return '<div class="pst '+c+'">'+esc(t)+'</div>'}).join('');
 }
 function queueJob(j){S.jobs[j.id]=j;store.doc('printq/'+j.id).set(j).catch(e=>toast('Bon non transmis à l\'imprimante ('+(e&&e.code||'erreur')+')'))}
+// Fiche repas (addition provisoire) pour une table pas encore encaissée.
+function printNote(o){const pr=printerList().find(p=>p.id===(S.printers&&S.printers.receipt));if(!pr){toast('Choisissez une imprimante des tickets clients dans Réglages > Imprimantes réseau');return}
+  if(!o.lines.length){toast('La commande est vide');return}
+  const t=totals(o.lines,o.disc);const paid=paidOf(o);
+  queueJob({id:rid(),kind:'note',printer:pr.id,printerName:pr.name,at:new Date().toISOString(),where:orderName(o),staff:S.me||null,
+    note:{where:orderName(o),covers:o.covers||1,staff:o.staff||S.me||null,openedAt:o.openedAt,lines:o.lines.map(l=>({name:l.name,qty:l.qty,price:l.price,free:!!l.free,note:l.note||''})),disc:o.disc||0,brut:t.brut,remise:t.remise,ttc:t.ttc,vat:t.vat,paid},status:'pending'});
+  toast('Fiche repas envoyée à '+pr.name);render()}
 function printTicket(t){const pr=printerList().find(p=>p.id===(S.printers&&S.printers.receipt));if(!pr){toast('Aucune imprimante de tickets dans Réglages');return}
   queueJob({id:rid(),kind:'ticket',printer:pr.id,printerName:pr.name,at:new Date().toISOString(),where:tName(t),ticket:t,status:'pending'});toast('Ticket envoyé à '+pr.name);render()}
 async function sendKitchen(o){
@@ -509,6 +516,7 @@ const A={
   cov:e=>{const o=S.orders[S.cur];o.covers=Math.max(1,(o.covers||1)+ +e.dataset.d);saveOrder(o.id);render()},
   disc:e=>{const o=S.orders[S.cur];o.disc=+e.dataset.p;saveOrder(o.id);render()},
   send:()=>{const o=S.orders[S.cur];if(o)sendKitchen(o)},
+  note:()=>{const o=S.orders[S.cur];if(o)printNote(o)},
   reprint:()=>{const o=S.orders[S.cur];if(o)reprintOrder(o)},
   claim:()=>{const o=S.orders[S.cur];if(o)claimCourse(o)},
   course:e=>{const o=S.orders[S.cur];if(!o)return;o.cur=+e.dataset.c;saveOrder(o.id);render()},
@@ -641,6 +649,17 @@ function ticketBytes(t,pr){const w=pr.width||42;const sh=cat().shop;const e=escp
   (t.vat||[]).forEach(v=>e.line(lr('TVA '+pct(v.rate)+' sur '+m(v.ht),m(v.tva),w)));e.line('-'.repeat(w));
   (t.payments||[]).forEach(p=>e.line(lr(payL(p.m),m(p.a),w)));if(t.rendu)e.line(lr('Rendu monnaie',m(t.rendu),w));
   return e.align(1).line('').line(sh.footer||'Merci de votre visite').raw(10,10,10).cut().bytes()}
+function noteBytes(n,pr){const w=pr.width||42;const sh=cat().shop;const e=escpos();const m=c=>eur(c).replace(/ /g,' ');
+  e.align(1).size(0x11).bold(1).line(sh.name||'Comptoir').size(0).bold(0);if(sh.address)wrapT(sh.address,w).forEach(x=>e.line(x));
+  e.line('').bold(1).line('FICHE REPAS').bold(0).line('Note provisoire - non valable comme ticket').align(0).line('-'.repeat(w));
+  e.line(lr(n.where,(n.covers||1)+' couv.',w)).line(lr(fmtD(new Date()),n.staff?'Serveur : '+n.staff:'',w)).line('-'.repeat(w));
+  n.lines.forEach(l=>{e.line(lr(l.qty+' x '+l.name,l.free?'OFFERT':m(l.price*l.qty),w));if(l.qty>1&&!l.free)e.line('   '+m(l.price)+' l\'unité')});
+  e.line('-'.repeat(w));if(n.remise)e.line(lr('Sous-total',m(n.brut),w)).line(lr('Remise '+n.disc+' %','-'+m(n.remise),w));
+  e.size(0x11).bold(1).line(lr('TOTAL',m(n.ttc),Math.floor(w/2))).size(0).bold(0);
+  (n.vat||[]).forEach(v=>e.line(lr('dont TVA '+pct(v.rate),m(v.tva),w)));
+  if(n.paid)e.line(lr('Déjà réglé','-'+m(n.paid),w)).bold(1).line(lr('RESTE A PAYER',m(n.ttc-n.paid),w)).bold(0);
+  if((n.covers||1)>1)e.line(lr('Soit par personne ('+n.covers+')',m(Math.ceil((n.ttc-(n.paid||0))/n.covers)),w));
+  return e.line('-'.repeat(w)).align(1).line(sh.footer||'Merci de votre visite').raw(10,10,10).cut().bytes()}
 function testBytes(pr){const w=pr.width||42;return escpos().align(1).size(0x11).bold(1).line('TEST').size(0).bold(0).line(pr.name).line(pr.ip+':'+(pr.port||9100)).line(fmtD(new Date())).line('Éèàçù ô € ok').line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
 const toB64=u=>{let x='';for(let i=0;i<u.length;i+=0x8000)x+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(x)};
 async function sendBytes(pr,bytes){
@@ -659,7 +678,7 @@ async function pump(){
       const ref=store.doc('printq/'+j.id);
       if(store.claim){try{if(!(await store.claim(j.id,S.deviceId)))continue}catch(e){continue}}
       const pr=printerList().find(p=>p.id===j.printer);let upd;
-      try{if(!pr)throw new Error('imprimante supprimée');const by=j.kind==='ticket'?ticketBytes(j.ticket,pr):bonBytes(j,pr);for(let k=0;k<Math.max(1,pr.copies||1);k++)await sendBytes(pr,by);upd={status:'done',doneAt:new Date().toISOString(),err:null}}
+      try{if(!pr)throw new Error('imprimante supprimée');const by=j.kind==='ticket'?ticketBytes(j.ticket,pr):j.kind==='note'?noteBytes(j.note,pr):bonBytes(j,pr);for(let k=0;k<Math.max(1,pr.copies||1);k++)await sendBytes(pr,by);upd={status:'done',doneAt:new Date().toISOString(),err:null}}
       catch(e){upd={status:'error',doneAt:new Date().toISOString(),err:String(e&&e.message||e).slice(0,200)};toast('Impression impossible ('+(pr?pr.name:'?')+') : '+upd.err)}
       if(S.jobs[j.id])Object.assign(S.jobs[j.id],upd);try{await ref.update(upd)}catch(e){}
     }
@@ -669,7 +688,7 @@ function vPrinters(){
   const st=window.comptoirDesktop?`<p style="margin:0">Ce PC peut imprimer.</p><p><button class="toggle ${S.station?'go':''}" data-a="station">${S.station?'Poste d\'impression actif : touchez pour arrêter':'Faire de ce PC un poste d\'impression'}</button></p>`
     :`<p style="margin:0" class="muted">Les bons sont imprimés par l'app PC de la caisse (poste d'impression actif), qui doit rester ouverte pendant le service.</p>`;
   const jobs=Object.values(S.jobs).sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,8);
-  const jobsH=jobs.length?`<div class="jobs">${jobs.map(j=>`<div><span>${fmtH(j.at)} · ${esc(j.kind==='ticket'?'Ticket':'Bon')} ${esc(j.where)} → ${esc(j.printerName)}</span><span class="${j.status==='done'?'ok':j.status==='error'?'ko':''}">${j.status==='done'?'imprimé':j.status==='error'?'erreur'+(S.isAdmin?` <button class="btn sm" data-a="jretry" data-id="${esc(j.id)}">Relancer</button>`:''):'en attente'}</span></div>`).join('')}</div>`:'';
+  const jobsH=jobs.length?`<div class="jobs">${jobs.map(j=>`<div><span>${fmtH(j.at)} · ${esc(j.kind==='ticket'?'Ticket':j.kind==='note'?'Fiche repas':j.kind==='annul'?'Annulation':j.kind==='reclame'?'Réclame':'Bon')} ${esc(j.where)} → ${esc(j.printerName)}</span><span class="${j.status==='done'?'ok':j.status==='error'?'ko':''}">${j.status==='done'?'imprimé':j.status==='error'?'erreur'+(S.isAdmin?` <button class="btn sm" data-a="jretry" data-id="${esc(j.id)}">Relancer</button>`:''):'en attente'}</span></div>`).join('')}</div>`:'';
   const station=`<h2 style="margin:18px 0 6px">Poste d'impression</h2>${st}${jobsH}`;
   if(!S.isAdmin)return `<div class="card" style="margin-top:16px"><h2 style="margin:0 0 8px">Imprimantes</h2><p class="muted" style="margin-top:0">${printerList().length?printerList().map(p=>esc(p.name)).join(', ')+'. ':''}Le paramétrage des imprimantes est réservé aux administrateurs.</p>${station}</div>`;
   const d=S.pdraft||(S.pdraft=JSON.parse(JSON.stringify(S.printers||{list:[],receipt:'',autoReceipt:false})));
