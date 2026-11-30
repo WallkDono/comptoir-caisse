@@ -29,6 +29,18 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
 
+-- Comptes créés avant l'installation du schéma : on leur crée un profil.
+-- Le plus ancien devient administrateur s'il n'y en a encore aucun.
+insert into public.profiles (id, name, email, role)
+select u.id,
+       coalesce(nullif(u.raw_user_meta_data->>'name',''), split_part(u.email,'@',1)),
+       u.email,
+       case when not exists (select 1 from public.profiles where role = 'admin')
+             and u.id = (select id from auth.users order by created_at limit 1)
+            then 'admin' else 'pending' end
+from auth.users u
+where not exists (select 1 from public.profiles p where p.id = u.id);
+
 create or replace function public.my_role() returns text
 language sql stable security definer set search_path = public as $$
   select role from public.profiles where id = auth.uid()
