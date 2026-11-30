@@ -282,7 +282,8 @@ function vRapports(){
   const counted=S.session.counted;const ecart=counted==null?null:counted-expected;
   const hist=S.closures.slice(0,20).reverse();const hmax=Math.max(1,...hist.map(z=>z.report.ttc));
   return `<div class="scroll"><div class="head"><div><h1>Rapport X du service en cours</h1><p class="muted" style="margin:6px 0 0">${since?'Depuis le '+esc(fmtD(since))+' · ':''}${open.length} ticket${open.length>1?'s':''} non clôturé${open.length>1?'s':''}${orderList().length?' · '+orderList().length+' commande(s) encore ouverte(s)':''}</p></div>
-  <button class="btn primary" data-a="zclose" ${open.length?'':'disabled'}>${S.arm==='z'?'Confirmer la clôture Z':'Clôturer la journée (Z)'}</button></div>
+  <div class="chips" style="gap:8px">${repPrinter()?`<button class="btn" data-a="xprint" ${open.length?'':'disabled'}>Imprimer le X</button>`:''}<button class="btn primary" data-a="zclose" ${open.length&&(!repPrinter()||S.xKey===xKeyOf(open))?'':'disabled'}>${S.arm==='z'?'Confirmer la clôture Z':'Clôturer la journée (Z)'}</button></div></div>
+  ${open.length&&repPrinter()&&S.xKey!==xKeyOf(open)?`<p class="muted" style="margin:8px 0 0">Imprimez d'abord le rapport X pour vérifier la journée. La clôture Z sera ensuite possible.</p>`:''}
   ${reportHTML(r)}
   <div class="grid2" style="margin-top:16px"><div class="card"><h2>Caisse espèces</h2><div class="cash">
     <label for="fond">Fond de caisse à l'ouverture</label><input type="text" inputmode="decimal" id="fond" data-sess="fond" value="${e2(fond)}" style="width:120px;text-align:right">
@@ -293,7 +294,7 @@ function vRapports(){
     <p class="muted" style="font-size:13px;margin-bottom:0">Le comptage et l'écart sont enregistrés dans la clôture Z.</p></div>
   <div class="card"><h2>Historique des clôtures</h2>${hist.length?`<div class="hours g">${hist.map(z=>`<div title="${esc(fmtD(z.date))}"><i style="height:${(z.report.ttc/hmax*85).toFixed(1)}%"></i>${esc(fmtDay(z.date))}</div>`).join('')}</div>`:'<p class="muted">Le CA de chaque clôture Z s\'affichera ici.</p>'}
   ${S.downloads&&S.closures.length?'<p style="margin-bottom:0"><button class="btn sm" data-a="csvz">Exporter les Z en CSV</button></p>':''}</div></div>
-  <h2>Clôtures passées</h2><div class="list">${S.closures.map(z=>`<button class="row" data-a="zopen" data-id="${esc(z.id)}"><span class="num muted">Z ${z.no}</span><span><b>${esc(fmtD(z.date))}</b> <span class="muted" style="font-size:13px">${z.report.n} tickets · ${z.report.covers} couverts${z.ecart!=null?' · écart '+eur(z.ecart):''}</span></span><b class="num">${eur(z.report.ttc)}</b></button>${S.zOpen===z.id?`<div style="padding:0 16px 16px">${reportHTML(z.report)}</div>`:''}`).join('')||`<div class="empty">Aucune clôture pour l'instant.</div>`}</div></div>`;
+  <h2>Clôtures passées</h2><div class="list">${S.closures.map(z=>`<button class="row" data-a="zopen" data-id="${esc(z.id)}"><span class="num muted">Z ${z.no}</span><span><b>${esc(fmtD(z.date))}</b> <span class="muted" style="font-size:13px">${z.report.n} tickets · ${z.report.covers} couverts${z.ecart!=null?' · écart '+eur(z.ecart):''}</span></span><b class="num">${eur(z.report.ttc)}</b></button>${S.zOpen===z.id?`<div style="padding:0 16px 16px">${repPrinter()?`<p style="margin:0 0 12px"><button class="btn sm" data-a="zprint" data-id="${esc(z.id)}">Imprimer ce Z</button></p>`:''}${reportHTML(z.report)}</div>`:''}`).join('')||`<div class="empty">Aucune clôture pour l'instant.</div>`}</div></div>`;
 }
 function vStock(){
   const c=cat();const low=c.products.filter(p=>{const a=avail(p.id);return a!==Infinity&&a<=3});
@@ -588,8 +589,11 @@ const A={
     download('tickets-'+new Date().toISOString().slice(0,10)+'.csv',csv(rows))},
   csvz:()=>{const rows=[['Z','Date','Tickets','Couverts','CA TTC','CA HT','TVA','CB','Espèces','Titre-resto','Chèque','Fond','Compté','Écart']].concat(S.closures.map(z=>{const r=z.report;return[z.no,fmtD(z.date),r.n,r.covers,e2(r.ttc),e2(r.ht),e2(r.tva),e2(r.pay.cb),e2(r.pay.esp),e2(r.pay.tr),e2(r.pay.chq),e2(z.fond),z.counted==null?'':e2(z.counted),z.ecart==null?'':e2(z.ecart)]}));
     download('clotures-z.csv',csv(rows))},
+  xprint:()=>{const open=S.tickets.filter(t=>!t.z);if(!open.length)return;const r=report(open);const fond=S.session.fond||0;const expected=fond+(r.pay.esp||0);const counted=S.session.counted;
+    if(printReport('X',{date:new Date().toISOString(),from:open[open.length-1].date,report:r,fond,expected,counted:counted==null?null:counted,ecart:counted==null?null:counted-expected,staff:S.me||null})){S.xKey=xKeyOf(open);toast('Rapport X envoyé à l\'impression');render()}},
+  zprint:e=>{const z=S.closures.find(x=>x.id===e.dataset.id);if(z&&printReport('Z',{...z,from:z.from}))toast('Clôture Z envoyée à l\'impression')},
   zopen:e=>{S.zOpen=S.zOpen===e.dataset.id?null:e.dataset.id;render()},
-  zclose:async()=>{if(!arm('z'))return;const open=S.tickets.filter(t=>!t.z);if(!open.length)return;
+  zclose:async()=>{const open=S.tickets.filter(t=>!t.z);if(!open.length)return;if(repPrinter()&&S.xKey!==xKeyOf(open)){toast('Imprimez d\'abord le rapport X');return}if(!arm('z'))return;
     const no=Math.max(0,...S.closures.map(z=>z.no||0))+1;const r=report(open);const id='Z'+String(no).padStart(5,'0');
     const fond=S.session.fond||0;const expected=fond+(r.pay.esp||0);const counted=S.session.counted;
     try{await store.collection('closures').doc(id).set({no,date:new Date().toISOString(),from:open[open.length-1].date,to:open[0].date,report:r,fond,expected,counted:counted==null?null:counted,ecart:counted==null?null:counted-expected,staff:S.me||null});
@@ -597,7 +601,8 @@ const A={
       for(const b of Object.values(S.bons))if(b.done)await store.doc('bons/'+b.id).delete();
       for(const j of Object.values(S.jobs))if(j.status==='done')await store.doc('printq/'+j.id).delete();
       await store.doc('session/current').set({fond:counted==null?fond:counted,counted:null});
-      toast('Clôture Z n° '+no+' enregistrée');S.zOpen=id}catch(err){toast('Clôture interrompue ('+(err&&err.code||'erreur')+'). Relancez-la.')}
+      toast('Clôture Z n° '+no+' enregistrée');S.zOpen=id;S.xKey=null;
+      if(repPrinter())printReport('Z',{no,date:new Date().toISOString(),from:open[open.length-1].date,report:r,fond,expected,counted:counted==null?null:counted,ecart:counted==null?null:counted-expected,staff:S.me||null})}catch(err){toast('Clôture interrompue ('+(err&&err.code||'erreur')+'). Relancez-la.')}
     render()},
   out:e=>{const pid=e.dataset.p;const s=S.stock[pid]||(S.stock[pid]={qty:null,out:false});s.out=!s.out;saveStock(pid);render()},
   addcat:()=>{S.draft.categories.push({id:'c'+rid(),name:'Nouvelle catégorie',color:'#3a7bd5',kitchen:false});dirty(true);rerenderSettings()},
@@ -660,6 +665,25 @@ function noteBytes(n,pr){const w=pr.width||42;const sh=cat().shop;const e=escpos
   if(n.paid)e.line(lr('Déjà réglé','-'+m(n.paid),w)).bold(1).line(lr('RESTE A PAYER',m(n.ttc-n.paid),w)).bold(0);
   if((n.covers||1)>1)e.line(lr('Soit par personne ('+n.covers+')',m(Math.ceil((n.ttc-(n.paid||0))/n.covers)),w));
   return e.line('-'.repeat(w)).align(1).line(sh.footer||'Merci de votre visite').raw(10,10,10).cut().bytes()}
+const repPrinter=()=>printerList().find(p=>p.id===(S.printers&&S.printers.receipt))||null;
+const xKeyOf=open=>open.length+':'+(open[0]?open[0].id:'');
+function printReport(kind,z){const pr=repPrinter();if(!pr){toast('Choisissez une imprimante des tickets clients dans Réglages > Imprimantes réseau');return false}
+  queueJob({id:rid(),kind:'report',printer:pr.id,printerName:pr.name,at:new Date().toISOString(),where:(kind==='X'?'Rapport X':'Clôture Z n° '+z.no),rep:{kind,...JSON.parse(JSON.stringify(z))},status:'pending'});return true}
+function reportBytes(z,pr){const w=pr.width||42;const sh=cat().shop;const e=escpos();const m=c=>eur(c).replace(/ /g,' ');const r=z.report;
+  e.align(1).size(0x11).bold(1).line(sh.name||'Comptoir').size(0).bold(0);if(sh.siret)e.line('SIRET '+sh.siret);
+  e.line('').raw(29,66,1).size(0x11).bold(1).line(z.kind==='X'?' RAPPORT X ':' CLOTURE Z N° '+z.no+' ').raw(29,66,0).size(0).bold(0);
+  if(z.kind==='X')e.line('Lecture intermédiaire - non clôturée');e.align(0).line('-'.repeat(w));
+  if(z.from)e.line(lr('Du',fmtD(z.from),w));e.line(lr(z.kind==='X'?'Édité le':'Clôturé le',fmtD(z.date),w));if(z.staff)e.line(lr('Par',z.staff,w));e.line('-'.repeat(w));
+  e.bold(1).line(lr('CA TTC',m(r.ttc),w)).bold(0).line(lr('CA HT',m(r.ht),w)).line(lr('TVA',m(r.tva),w));
+  e.line(lr('Tickets',String(r.n),w)).line(lr('Couverts',String(r.covers),w)).line(lr('Panier moyen',m(r.avg||0),w));if(r.covers)e.line(lr('Moyenne par couvert',m(r.perCover||0),w));
+  e.line('-'.repeat(w)).bold(1).line('TVA').bold(0);Object.entries(r.vat||{}).sort((a,b)=>a[0]-b[0]).forEach(([k,v])=>e.line(lr(pct(+k)+' HT '+m(v.ht),'TVA '+m(v.tva),w)));
+  e.line('-'.repeat(w)).bold(1).line('Règlements').bold(0);PAY.forEach(p=>{if(r.pay&&r.pay[p.k])e.line(lr(p.l,m(r.pay[p.k]),w))});
+  e.line('-'.repeat(w));if(r.remises)e.line(lr('Remises',m(r.remises),w));if(r.offerts)e.line(lr('Offerts',m(r.offerts),w));if(r.nAvoirs)e.line(lr('Avoirs ('+r.nAvoirs+')',m(r.avoirs),w));
+  e.bold(1).line('Espèces').bold(0).line(lr('Fond de caisse',m(z.fond||0),w)).line(lr('Attendu',m(z.expected||0),w));
+  if(z.counted!=null)e.line(lr('Compté',m(z.counted),w)).bold(1).line(lr('Écart',(z.ecart>0?'+':'')+m(z.ecart),w)).bold(0);
+  const st=Object.entries(r.staff||{});if(st.length){e.line('-'.repeat(w)).bold(1).line('Par serveur').bold(0);st.sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>e.line(lr(k,m(v),w)))}
+  const pr2=Object.entries(r.prods||{}).sort((a,b)=>b[1].ttc-a[1].ttc);if(pr2.length){e.line('-'.repeat(w)).bold(1).line('Produits vendus').bold(0);pr2.forEach(([k,v])=>e.line(lr(v.qty+' x '+k,m(v.ttc),w)))}
+  return e.line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
 function testBytes(pr){const w=pr.width||42;return escpos().align(1).size(0x11).bold(1).line('TEST').size(0).bold(0).line(pr.name).line(pr.ip+':'+(pr.port||9100)).line(fmtD(new Date())).line('Éèàçù ô € ok').line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
 const toB64=u=>{let x='';for(let i=0;i<u.length;i+=0x8000)x+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(x)};
 async function sendBytes(pr,bytes){
@@ -678,7 +702,7 @@ async function pump(){
       const ref=store.doc('printq/'+j.id);
       if(store.claim){try{if(!(await store.claim(j.id,S.deviceId)))continue}catch(e){continue}}
       const pr=printerList().find(p=>p.id===j.printer);let upd;
-      try{if(!pr)throw new Error('imprimante supprimée');const by=j.kind==='ticket'?ticketBytes(j.ticket,pr):j.kind==='note'?noteBytes(j.note,pr):bonBytes(j,pr);for(let k=0;k<Math.max(1,pr.copies||1);k++)await sendBytes(pr,by);upd={status:'done',doneAt:new Date().toISOString(),err:null}}
+      try{if(!pr)throw new Error('imprimante supprimée');const by=j.kind==='ticket'?ticketBytes(j.ticket,pr):j.kind==='note'?noteBytes(j.note,pr):j.kind==='report'?reportBytes(j.rep,pr):bonBytes(j,pr);for(let k=0;k<Math.max(1,pr.copies||1);k++)await sendBytes(pr,by);upd={status:'done',doneAt:new Date().toISOString(),err:null}}
       catch(e){upd={status:'error',doneAt:new Date().toISOString(),err:String(e&&e.message||e).slice(0,200)};toast('Impression impossible ('+(pr?pr.name:'?')+') : '+upd.err)}
       if(S.jobs[j.id])Object.assign(S.jobs[j.id],upd);try{await ref.update(upd)}catch(e){}
     }
@@ -688,7 +712,7 @@ function vPrinters(){
   const st=window.comptoirDesktop?`<p style="margin:0">Ce PC peut imprimer.</p><p><button class="toggle ${S.station?'go':''}" data-a="station">${S.station?'Poste d\'impression actif : touchez pour arrêter':'Faire de ce PC un poste d\'impression'}</button></p>`
     :`<p style="margin:0" class="muted">Les bons sont imprimés par l'app PC de la caisse (poste d'impression actif), qui doit rester ouverte pendant le service.</p>`;
   const jobs=Object.values(S.jobs).sort((a,b)=>(b.at||'').localeCompare(a.at||'')).slice(0,8);
-  const jobsH=jobs.length?`<div class="jobs">${jobs.map(j=>`<div><span>${fmtH(j.at)} · ${esc(j.kind==='ticket'?'Ticket':j.kind==='note'?'Fiche repas':j.kind==='annul'?'Annulation':j.kind==='reclame'?'Réclame':'Bon')} ${esc(j.where)} → ${esc(j.printerName)}</span><span class="${j.status==='done'?'ok':j.status==='error'?'ko':''}">${j.status==='done'?'imprimé':j.status==='error'?'erreur'+(S.isAdmin?` <button class="btn sm" data-a="jretry" data-id="${esc(j.id)}">Relancer</button>`:''):'en attente'}</span></div>`).join('')}</div>`:'';
+  const jobsH=jobs.length?`<div class="jobs">${jobs.map(j=>`<div><span>${fmtH(j.at)} · ${esc(j.kind==='ticket'?'Ticket':j.kind==='note'?'Fiche repas':j.kind==='report'?'Rapport':j.kind==='annul'?'Annulation':j.kind==='reclame'?'Réclame':'Bon')} ${esc(j.where)} → ${esc(j.printerName)}</span><span class="${j.status==='done'?'ok':j.status==='error'?'ko':''}">${j.status==='done'?'imprimé':j.status==='error'?'erreur'+(S.isAdmin?` <button class="btn sm" data-a="jretry" data-id="${esc(j.id)}">Relancer</button>`:''):'en attente'}</span></div>`).join('')}</div>`:'';
   const station=`<h2 style="margin:18px 0 6px">Poste d'impression</h2>${st}${jobsH}`;
   if(!S.isAdmin)return `<div class="card" style="margin-top:16px"><h2 style="margin:0 0 8px">Imprimantes</h2><p class="muted" style="margin-top:0">${printerList().length?printerList().map(p=>esc(p.name)).join(', ')+'. ':''}Le paramétrage des imprimantes est réservé aux administrateurs.</p>${station}</div>`;
   const d=S.pdraft||(S.pdraft=JSON.parse(JSON.stringify(S.printers||{list:[],receipt:'',autoReceipt:false})));
