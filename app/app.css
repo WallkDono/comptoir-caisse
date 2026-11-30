@@ -255,7 +255,8 @@ body[data-mode=mobile] .clock{display:none}
 body[data-mode=mobile] .t-foot .chips:not(.coursebar),body[data-mode=mobile] .t-foot .sum>.muted,body[data-mode=mobile] .t-foot .sum>.num.muted{display:none}
 .coursebar>span{flex:none}
 .slip header.cx{background:#8e1b1b}
-.slip.cx li{text-decoration:line-through;text-decoration-thickness:2px}
+.slip.cx li{background:#000;color:#fff;padding:6px 8px;margin:4px 0;border-radius:3px}
+.slip.cx li i{color:#ffd0d0}
 /* écran de code d'accès */
 .lock{max-width:360px;margin:6vh auto 0;text-align:center;display:grid;gap:10px}
 .lock h1{margin:0}

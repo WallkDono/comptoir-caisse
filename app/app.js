@@ -627,7 +627,7 @@ const wrapT=(t,w)=>{const out=[];let cur='';String(t).split(/\s+/).forEach(x=>{w
 const lr=(l,r,w)=>{l=String(l);r=String(r).replace(/ /g,' ');const sp=w-r.length-1;if(l.length>sp)l=l.slice(0,Math.max(0,sp));return l+' '.repeat(Math.max(1,w-l.length-r.length))+r};
 function bonBytes(j,pr){const w=pr.width||42;const e=escpos();
   if(j.kind==='annul'){e.align(1).raw(29,66,1).size(0x11).bold(1).line(' ANNULATION ').raw(29,66,0).line(j.where).size(0).bold(0).line(pr.name+' - '+fmtH(j.at)+(j.staff?' - '+j.staff:'')).align(0).line('-'.repeat(w));
-    j.items.forEach(i=>{e.size(0x01).bold(1);wrapT('-'+i.qty+' x '+i.name,w).forEach(x=>e.line(x));e.size(0).bold(0);if(i.note)wrapT(i.note,w-4).forEach(x=>e.line('  > '+x))});
+    j.items.forEach(i=>{e.size(0x01).bold(1).raw(29,66,1);wrapT('-'+i.qty+' x '+i.name,w).forEach(x=>e.line(' '+x.padEnd(w-1)));e.raw(29,66,0).size(0).bold(0);if(i.note)wrapT(i.note,w-4).forEach(x=>e.line('  > '+x))});
     return e.line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
   if(j.kind==='reclame'){e.align(1).size(0x11).bold(1).line('RECLAME').line(PRINT_COURSE[j.course]||'SUITE').line(j.where).size(0).bold(0).line(fmtH(j.at)+(j.staff?' - '+j.staff:'')).align(0).line('-'.repeat(w));
     j.items.forEach(i=>{wrapT(i.qty+' x '+i.name,w).forEach(x=>e.line(x));if(i.note)wrapT(i.note,w-4).forEach(x=>e.line('  > '+x))});
