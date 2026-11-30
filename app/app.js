@@ -282,7 +282,8 @@ function vRapports(){
   const counted=S.session.counted;const ecart=counted==null?null:counted-expected;
   const hist=S.closures.slice(0,20).reverse();const hmax=Math.max(1,...hist.map(z=>z.report.ttc));
   return `<div class="scroll"><div class="head"><div><h1>Rapport X du service en cours</h1><p class="muted" style="margin:6px 0 0">${since?'Depuis le '+esc(fmtD(since))+' · ':''}${open.length} ticket${open.length>1?'s':''} non clôturé${open.length>1?'s':''}${orderList().length?' · '+orderList().length+' commande(s) encore ouverte(s)':''}</p></div>
-  <div class="chips" style="gap:8px">${repPrinter()?`<button class="btn" data-a="xprint" ${open.length?'':'disabled'}>Imprimer le X</button>`:''}<button class="btn primary" data-a="zclose" ${open.length&&(!repPrinter()||S.xKey===xKeyOf(open))?'':'disabled'}>${S.arm==='z'?'Confirmer la clôture Z':'Clôturer la journée (Z)'}</button></div></div>
+  <div class="chips" style="gap:8px">${repPrinter()?`<button class="btn" data-a="xprint" ${open.length?'':'disabled'}>Imprimer le X</button>`:''}<button class="btn primary" data-a="zclose" ${open.length&&!orderList().length&&(!repPrinter()||S.xKey===xKeyOf(open))?'':'disabled'}>${S.arm==='z'?'Confirmer la clôture Z':'Clôturer la journée (Z)'}</button></div></div>
+  ${orderList().length?`<div class="card" style="margin-top:12px;border-color:var(--red)"><b class="ko">Clôture Z impossible : ${orderList().length} table(s) ou ticket(s) encore ouvert(s).</b><p class="muted" style="margin:6px 0 0">Encaissez ou annulez : ${orderList().map(o=>esc(orderName(o))).join(', ')}.</p></div>`:''}
   ${open.length&&repPrinter()&&S.xKey!==xKeyOf(open)?`<p class="muted" style="margin:8px 0 0">Imprimez d'abord le rapport X pour vérifier la journée. La clôture Z sera ensuite possible.</p>`:''}
   ${reportHTML(r)}
   <div class="grid2" style="margin-top:16px"><div class="card"><h2>Caisse espèces</h2><div class="cash">
@@ -593,7 +594,7 @@ const A={
     if(printReport('X',{date:new Date().toISOString(),from:open[open.length-1].date,report:r,fond,expected,counted:counted==null?null:counted,ecart:counted==null?null:counted-expected,staff:S.me||null})){S.xKey=xKeyOf(open);toast('Rapport X envoyé à l\'impression');render()}},
   zprint:e=>{const z=S.closures.find(x=>x.id===e.dataset.id);if(z&&printReport('Z',{...z,from:z.from}))toast('Clôture Z envoyée à l\'impression')},
   zopen:e=>{S.zOpen=S.zOpen===e.dataset.id?null:e.dataset.id;render()},
-  zclose:async()=>{const open=S.tickets.filter(t=>!t.z);if(!open.length)return;if(repPrinter()&&S.xKey!==xKeyOf(open)){toast('Imprimez d\'abord le rapport X');return}if(!arm('z'))return;
+  zclose:async()=>{const open=S.tickets.filter(t=>!t.z);if(!open.length)return;if(orderList().length){toast('Clôture impossible : il reste '+orderList().length+' table(s) ou ticket(s) ouvert(s)');return}if(repPrinter()&&S.xKey!==xKeyOf(open)){toast('Imprimez d\'abord le rapport X');return}if(!arm('z'))return;
     const no=Math.max(0,...S.closures.map(z=>z.no||0))+1;const r=report(open);const id='Z'+String(no).padStart(5,'0');
     const fond=S.session.fond||0;const expected=fond+(r.pay.esp||0);const counted=S.session.counted;
     try{await store.collection('closures').doc(id).set({no,date:new Date().toISOString(),from:open[open.length-1].date,to:open[0].date,report:r,fond,expected,counted:counted==null?null:counted,ecart:counted==null?null:counted-expected,staff:S.me||null});

@@ -1,7 +1,7 @@
 {
   "name": "comptoir-caisse",
   "productName": "Comptoir caisse",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "repository": "github:WallkDono/comptoir-caisse",
   "description": "Caisse Comptoir pour restaurant et commerce",
   "main": "main.js",
