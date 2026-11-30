@@ -136,7 +136,7 @@ function vWelcome(){
   return `<div class="scroll"><div class="welcome card">
   <h1>Bienvenue dans votre caisse</h1>
   <p class="muted">Aucune carte n'est encore enregistrée. Chargez la carte d'exemple d'un bistrot pour essayer tout de suite, ou partez d'une carte vide et saisissez vos produits dans Réglages.</p>
-  <div class="chips" style="gap:10px"><button class="btn primary" data-a="sample">Charger la carte d'exemple</button><button class="btn" data-a="blank">Partir d'une carte vide</button></div></div></div>`;
+  <div class="chips" style="gap:10px"><button class="btn primary" data-a="sample">Charger la carte d'exemple</button><button class="btn" data-a="blank">Partir d'une carte vide</button><label class="btn" for="importf" style="cursor:pointer">Importer une sauvegarde</label><input type="file" id="importf" accept=".json,application/json" hidden></div></div></div>`;
 }
 function vSalle(){
   const c=cat();const open=S.tickets.filter(t=>!t.z);const rep=report(open);
@@ -646,6 +646,7 @@ function subscribe(){
 }
 /* ---- connexion Supabase, équipe, sauvegardes ---- */
 const MODE=document.body.dataset.mode||'pc';
+window.addEventListener('unhandledrejection',e=>{const r=e.reason;toast('Action refusée : '+(r&&r.message||r||'erreur'))});
 S.downloads={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:filename.endsWith('.json')?'application/json':'text/csv;charset=utf-8'}));a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500)}};
 S.profiles=[];
 function showLogin(msg){
