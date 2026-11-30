@@ -333,7 +333,7 @@ function vMove(){
   <div class="mfoot"><button class="btn" data-a="moveclose">Fermer</button></div></div></div>`;
 }
 function vStaff(){
-  if(S.sb)return `<div class="modal-bg"><div class="modal"><h2>${esc(S.me)}</h2><span class="muted">${S.isAdmin?'Administrateur':'Serveur'} · ${MODE==='mobile'?'télécommande':'caisse'}</span><div class="mfoot"><button class="btn warn" data-a="logout">Se déconnecter</button><button class="btn" data-a="staffclose">Fermer</button></div></div></div>`;
+  if(S.sb&&!S.open)return `<div class="modal-bg"><div class="modal"><h2>${esc(S.me)}</h2><span class="muted">${S.isAdmin?'Administrateur':'Serveur'} · ${MODE==='mobile'?'télécommande':'caisse'}</span><div class="mfoot"><button class="btn warn" data-a="logout">Se déconnecter</button><button class="btn" data-a="staffclose">Fermer</button></div></div></div>`;
   const c=cat();
   return `<div class="modal-bg"><div class="modal"><h2>Qui est en caisse ?</h2><span class="muted">Ce choix reste sur cet appareil. Les commandes et ventes portent le prénom.</span>
   <div class="pickgrid">${c.staff.map(s=>`<button class="${S.me===s.name?'on':''}" data-a="staffset" data-n="${esc(s.name)}">${esc(s.name)}</button>`).join('')}</div>
@@ -352,7 +352,7 @@ function draw(){
     const n=v==='salle'?nOrders:v==='cuisine'?nBons:0;const lab={salle:'Salle',cuisine:'Cuisine'}[v];
     if(lab){const h=lab+(n?`<span class="badge ${v==='cuisine'?'a':''}">${n}</span>`:'');if(b.innerHTML!==h)b.innerHTML=h}});
   $('#shopName').textContent=cat().shop.name||'Comptoir';
-  const sb=$('#staffBtn');sb.hidden=!(S.sb||cat().staff.length);sb.textContent=S.me||'Serveur ?';
+  const sb=$('#staffBtn');sb.hidden=!((S.sb&&!S.open)||cat().staff.length);sb.textContent=S.me||'Serveur ?';
   $('#sync').className='sync'+(S.online?'':' off');$('#sync').title=S.online?'Données enregistrées en ligne':'Données enregistrées dans ce navigateur seulement';
   const m=$('#main');
   if(!S.catLoaded){m.innerHTML=`<div class="scroll"><p class="muted">${S.slow?'Les données ne sont pas encore joignables. La page réessaie toute seule.':'Chargement de la caisse…'}</p></div>`;return}
@@ -672,7 +672,7 @@ async function startOnline(session){
   subscribe();render();
 }
 function vTeam(){
-  if(!S.sb||!S.isAdmin)return '';
+  if(!S.sb||!S.isAdmin||S.open)return '';
   return `<div class="card admin" style="margin-top:16px"><h2 style="margin:0 0 4px">Équipe et accès <span class="tag">Administrateur</span></h2>
   <p class="muted" style="margin-top:0">Les serveurs prennent les commandes et encaissent. Les administrateurs modifient aussi la carte, les imprimantes et l'équipe.</p>
   ${S.profiles.map(p=>`<div class="erow k"><span><b style="font-weight:600">${esc(p.name)}</b><br><span class="muted" style="font-size:13px">${esc(p.email||'')}</span></span><select id="role-${esc(p.id)}" data-role="${esc(p.id)}" ${p.id===S.uid?'disabled':''} aria-label="Rôle de ${esc(p.name)}"><option value="pending" ${p.role==='pending'?'selected':''}>En attente</option><option value="serveur" ${p.role==='serveur'?'selected':''}>Serveur</option><option value="admin" ${p.role==='admin'?'selected':''}>Admin</option></select><span></span></div>`).join('')}
@@ -707,6 +707,8 @@ tick();setInterval(()=>{tick();if((S.view==='salle'||S.view==='cuisine')&&!$('#m
   const cfg=window.COMPTOIR_CONFIG||{};
   if(cfg.supabaseUrl&&cfg.supabaseKey&&window.supabase){
     S.sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'comptoir-auth'}});
+    if(cfg.login===false){ // mode sans connexion : tout le monde est administrateur
+      S.open=true;S.role='admin';S.isAdmin=true;store=window.createSupabaseStore(S.sb);S.online=true;subscribe();render();return}
     const {data:{session}}=await S.sb.auth.getSession();
     if(!session){showLogin();return}
     await startOnline(session);
