@@ -172,7 +172,7 @@ input[type=text],input[type=number],select{min-height:42px;padding:8px 10px;bord
 input[type=color]{width:42px;height:42px;padding:2px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
 .erow{display:grid;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .erow.p{grid-template-columns:minmax(0,2fr) minmax(0,1.3fr) 100px 92px 44px}
-.erow.c{grid-template-columns:42px minmax(0,1fr) auto 44px}
+.erow.c{grid-template-columns:42px minmax(0,1fr) auto auto 44px}
 .erow.tb{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px}
 .erow.s{grid-template-columns:minmax(0,1fr) 44px}
 .erow.k{grid-template-columns:minmax(0,1fr) 110px auto}
@@ -242,3 +242,15 @@ input[type=color]{width:42px;height:42px;padding:2px;border-radius:10px;border:1
 body[data-mode=mobile] [data-a=pay]{display:none}
 body[data-mode=mobile] .clock{display:none}
 .chips .btn{padding:0 16px;font-size:15px;border-radius:12px;min-height:44px}
+
+/* suites */
+.chead{padding:8px 18px 2px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.coursebar{margin-bottom:8px}
+.slip li.ch{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);list-style:none;margin-top:6px}
+.slip li.wait{opacity:.55}
+.slip li.ch.wait{opacity:1;color:var(--amber)}
+.slip button.re{background:transparent;color:var(--paper-ink);min-height:40px;font-weight:600;font-size:14px;border-top:1px dashed #0003;border-radius:0}
+.coursebar{flex-wrap:nowrap;overflow-x:auto}
+.coursebar button{flex:none}
+body[data-mode=mobile] .t-foot .chips:not(.coursebar),body[data-mode=mobile] .t-foot .sum>.muted,body[data-mode=mobile] .t-foot .sum>.num.muted{display:none}
+.coursebar>span{flex:none}
