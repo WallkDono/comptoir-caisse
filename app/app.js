@@ -663,7 +663,7 @@ function showLogin(msg){
 async function loadProfiles(){const {data}=await S.sb.from('profiles').select('id,name,email,role,created_at').order('created_at');S.profiles=data||[]}
 async function startOnline(session){
   const {data:me,error}=await S.sb.from('profiles').select('id,name,role').eq('id',session.user.id).maybeSingle();
-  if(error||!me){showLogin('Profil introuvable. Le schéma Supabase est-il installé ?');return}
+  if(error||!me){showLogin(error?'Lecture du profil impossible : '+(error.message||error.code||'erreur')+(error.code?' ('+error.code+')':''):'Profil introuvable pour '+(session.user.email||'ce compte')+'. Relancez supabase/schema.sql dans Supabase.');return}
   if(me.role==='pending'){document.querySelector('nav').hidden=true;$('#main').innerHTML=`<div class="scroll"><div class="welcome card"><h1>Compte en attente</h1><p class="muted">Un administrateur doit vous donner un rôle (serveur ou administrateur) dans Réglages > Équipe.</p><button class="btn" data-a="logout">Se déconnecter</button></div></div>`;return}
   S.uid=me.id;S.me=me.name;S.role=me.role;S.isAdmin=me.role==='admin';
   document.querySelector('nav').hidden=false;

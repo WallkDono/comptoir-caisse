@@ -118,6 +118,14 @@ end $$;
 grant execute on function public.doc_merge(text,text,jsonb) to authenticated;
 grant execute on function public.claim_print_job(text,text) to authenticated;
 
+-- Droits d'accès pour l'API (certains projets Supabase récents ne les donnent plus d'office).
+grant usage on schema public to authenticated;
+grant select, update, delete on public.profiles to authenticated;
+grant select, insert, update, delete on public.docs to authenticated;
+grant execute on function public.my_role() to authenticated;
+grant execute on function public.is_member() to authenticated;
+grant execute on function public.is_admin() to authenticated;
+
 -- 3. Temps réel ---------------------------------------------------------------
 alter table public.docs replica identity full;
 do $$ begin
