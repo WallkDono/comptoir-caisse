@@ -29,7 +29,7 @@ const SAMPLE={
   tables:[
     {id:'t1',name:'1',zone:'Salle'},{id:'t2',name:'2',zone:'Salle'},{id:'t3',name:'3',zone:'Salle'},{id:'t4',name:'4',zone:'Salle'},{id:'t5',name:'5',zone:'Salle'},{id:'t6',name:'6',zone:'Salle'},
     {id:'t7',name:'7',zone:'Salle'},{id:'t8',name:'8',zone:'Salle'},{id:'t9',name:'T1',zone:'Terrasse'},{id:'t10',name:'T2',zone:'Terrasse'},{id:'t11',name:'T3',zone:'Terrasse'},{id:'t12',name:'T4',zone:'Terrasse'},{id:'t13',name:'Bar',zone:'Bar'}],
-  staff:[{id:'s1',name:'Léa'},{id:'s2',name:'Karim'},{id:'s3',name:'Inès'}],
+  staff:[{id:'admin',name:'Administrateur',role:'admin',pin:'10'},{id:'s1',name:'Léa',role:'serveur',pin:'1111'},{id:'s2',name:'Karim',role:'barman',pin:'2222'},{id:'s3',name:'Inès',role:'serveur',pin:'3333'}],
   notes:NOTES
 };
 
@@ -107,17 +107,25 @@ function report(tks){
 }
 
 /* ---- helpers ---- */
+/* ---- codes d'accès (mode sans compte Supabase) ---- */
+const ROLES={admin:'Administrateur',barman:'Barman',serveur:'Serveur'};
+const ADMIN_DEFAULT={id:'admin',name:'Administrateur',role:'admin',pin:'10'};
+function users(){const st=cat().staff.filter(u=>u&&u.name);return st.some(u=>u.role==='admin'&&u.pin)?st:[ADMIN_DEFAULT,...st]}
+const pinMode=()=>!(S.sb&&!S.open);
+const VIEWS_STAFF=['salle','caisse','cuisine','tickets'];
+const canView=v=>S.isAdmin||VIEWS_STAFF.includes(v);
 const cat=()=>{const c=S.catalog||{};return{shop:c.shop||{},categories:c.categories||[],products:c.products||[],tables:c.tables||[],staff:c.staff||[],notes:c.notes||NOTES}};
 let pIdx={},cIdx={};
 function indexCatalog(){pIdx={};cIdx={};const c=cat();c.products.forEach(p=>pIdx[p.id]=p);c.categories.forEach(x=>cIdx[x.id]=x)}
 const isKitchen=pid=>{const p=pIdx[pid];return!!(p&&cIdx[p.cat]&&cIdx[p.cat].kitchen)};
 /* Suites : 0 = direct (boissons), 1 = entrées, 2 = plats, 3 = desserts */
 const COURSES=['Direct','Entrées','Plats','Desserts'];
+const isDrink=pid=>!isKitchen(pid); // boissons et tout ce qui ne part pas en cuisine : toujours en direct
 const COURSE1=['Direct','Entrée','Plat','Dessert'];
 const PRINT_COURSE=['DIRECT','ENTREES','PLATS','DESSERTS'];
 function catCourse(c){if(!c)return 0;if(c.course!=null&&c.course!=='')return +c.course;if(!c.kitchen)return 0;const n=(c.name||'').toLowerCase();
   return /entr[ée]e|starter|tapas|ap[ée]ro/.test(n)?1:/dessert|sucr[ée]|glace|caf[ée] gourmand/.test(n)?3:2}
-const defCourse=pid=>{const p=pIdx[pid];return catCourse(p&&cIdx[p.cat])};
+const defCourse=pid=>0;
 const lineCourse=l=>l.course!=null?l.course:defCourse(l.pid);
 const courseLabel=(n,called)=>n>0&&called!=null&&n>called?COURSES[n]+' (à suivre)':COURSES[n];
 // prochaine suite à réclamer : la plus petite suite envoyée au-delà de celle déjà lancée
@@ -199,7 +207,7 @@ function vCaisse(){
       <span class="muted">dont TVA</span><span class="num muted">${eur(t.tva)}</span>
       ${paid?`<span>Déjà réglé</span><span class="num">− ${eur(paid)}</span>`:''}
       <span style="align-self:end;font-weight:700">${paid?'Reste à payer':'Total TTC'}</span><span class="tot num">${eur(t.ttc-paid)}</span></div>
-      <div class="chips coursebar"><span class="muted" style="font-size:13px;margin-right:4px">Suite</span><button class="${S.course==null?'on':''}" data-a="course" data-c="">Auto</button>${COURSES.map((c,n)=>`<button class="${S.course===n?'on':''}" data-a="course" data-c="${n}">${c}</button>`).join('')}</div>
+      ${o?`<div class="chips coursebar"><span class="muted" style="font-size:13px;margin-right:4px">Suite</span>${COURSES.map((c,n)=>`<button class="${(o.cur||0)===n?'on':''}" data-a="course" data-c="${n}">${c}</button>`).join('')}${(o.cur||0)<3?`<button class="next" data-a="nextcourse">Suivant ›</button>`:''}</div>`:''}
       <div class="acts">${usN?`<button class="btn primary wide" data-a="send">Envoyer la commande (${usN})</button>`:''}
       ${o&&nextCourse(o)!=null?`<button class="btn primary wide" data-a="claim">Réclamer : ${esc(COURSES[nextCourse(o)].toLowerCase())}</button>`:''}
       ${o&&o.lines.some(l=>(l.sent||0)>0&&isSendable(l.pid))?`<button class="btn" data-a="reprint">Réimprimer les bons</button>`:''}
@@ -305,9 +313,10 @@ function vReglages(){
     <div class="field"><label for="s-siret">SIRET</label><input type="text" id="s-siret" data-f="shop.siret" value="${esc(d.shop.siret)}"></div>
     <div class="field"><label for="s-foot">Message en bas du ticket</label><input type="text" id="s-foot" data-f="shop.footer" value="${esc(d.shop.footer)}"></div>
     <div class="field"><label for="s-notes">Notes rapides de commande (séparées par des virgules)</label><input type="text" id="s-notes" data-f="notes" data-list="1" value="${esc(d.notes.join(', '))}"></div>
-    ${S.sb?'':`<h2 style="margin:8px 0 0">Équipe</h2>${d.staff.map((s,i)=>`<div class="erow s"><input type="text" id="st-${esc(s.id)}-nm" data-f="staff.${i}.name" value="${esc(s.name)}" aria-label="Prénom"><button class="del" data-a="del" data-k="staff" data-i="${i}" aria-label="Supprimer">×</button></div>`).join('')}
-    <div><button class="btn" data-a="addstaff">+ Serveur</button></div>`}</div>
-  <div class="card"><h2 style="margin:0 0 8px">Catégories</h2>${d.categories.map((c,i)=>`<div class="erow c"><input type="color" id="c-${esc(c.id)}-col" data-f="categories.${i}.color" value="${esc(c.color||'#888888')}" aria-label="Couleur"><input type="text" id="c-${esc(c.id)}-nm" data-f="categories.${i}.name" value="${esc(c.name)}" aria-label="Nom de la catégorie"><label class="chk"><input type="checkbox" id="c-${esc(c.id)}-k" data-f="categories.${i}.kitchen" data-bool="1" ${c.kitchen?'checked':''}>Cuisine</label><select id="c-${esc(c.id)}-s" data-f="categories.${i}.course" data-num="1" aria-label="Suite par défaut">${COURSES.map((x,n)=>`<option value="${n}" ${catCourse(c)===n?'selected':''}>${x}</option>`).join('')}</select><button class="del" data-a="del" data-k="categories" data-i="${i}" aria-label="Supprimer">×</button></div>`).join('')}
+    ${pinMode()?`<h2 style="margin:8px 0 0">Utilisateurs et codes d'accès</h2><p class="muted" style="margin:0">Administrateur : tous les réglages, rapports et stock. Barman et serveur : salle, caisse, cuisine et tickets.</p>${d.staff.map((u,i)=>`<div class="erow s"><input type="text" id="st-${esc(u.id)}-nm" data-f="staff.${i}.name" value="${esc(u.name)}" aria-label="Prénom"><select id="st-${esc(u.id)}-r" data-f="staff.${i}.role" aria-label="Rôle">${Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${(u.role||'serveur')===k?'selected':''}>${v}</option>`).join('')}</select><input type="text" inputmode="numeric" id="st-${esc(u.id)}-p" data-f="staff.${i}.pin" value="${esc(u.pin||'')}" placeholder="Code" aria-label="Code d'accès" style="max-width:90px"><button class="del" data-a="del" data-k="staff" data-i="${i}" aria-label="Supprimer">×</button></div>`).join('')}
+    ${d.staff.some(u=>u.role==='admin'&&u.pin)?'':`<p class="muted" style="margin:0">Tant qu'aucun administrateur n'a de code, le code administrateur est <b>10</b>.</p>`}
+    <div><button class="btn" data-a="addstaff">+ Utilisateur</button></div>`:''}</div>
+  <div class="card"><h2 style="margin:0 0 8px">Catégories</h2>${d.categories.map((c,i)=>`<div class="erow c"><input type="color" id="c-${esc(c.id)}-col" data-f="categories.${i}.color" value="${esc(c.color||'#888888')}" aria-label="Couleur"><input type="text" id="c-${esc(c.id)}-nm" data-f="categories.${i}.name" value="${esc(c.name)}" aria-label="Nom de la catégorie"><label class="chk"><input type="checkbox" id="c-${esc(c.id)}-k" data-f="categories.${i}.kitchen" data-bool="1" ${c.kitchen?'checked':''}>Cuisine</label><button class="del" data-a="del" data-k="categories" data-i="${i}" aria-label="Supprimer">×</button></div>`).join('')}
     <button class="btn" style="margin-top:12px" data-a="addcat">+ Catégorie</button>
     <h2>Tables</h2>${d.tables.map((t,i)=>`<div class="erow tb"><input type="text" id="t-${esc(t.id)}-nm" data-f="tables.${i}.name" value="${esc(t.name)}" aria-label="Nom de la table"><input type="text" id="t-${esc(t.id)}-z" data-f="tables.${i}.zone" value="${esc(t.zone)}" aria-label="Zone" placeholder="Zone (Salle, Terrasse…)"><button class="del" data-a="del" data-k="tables" data-i="${i}" aria-label="Supprimer">×</button></div>`).join('')}
     <button class="btn" style="margin-top:12px" data-a="addtable">+ Table</button></div></div>
@@ -354,12 +363,22 @@ function vMove(){
   <div class="mfoot"><button class="btn" data-a="moveclose">Fermer</button></div></div></div>`;
 }
 function vStaff(){
+  if(pinMode()&&S.user)return `<div class="modal-bg"><div class="modal"><h2>${esc(S.me)}</h2><span class="muted">${esc(ROLES[S.role]||'')} · ${MODE==='mobile'?'télécommande':'caisse'}</span><div class="mfoot"><button class="btn warn" data-a="lock">Changer d'utilisateur</button><button class="btn" data-a="staffclose">Fermer</button></div></div></div>`;
   if(S.sb&&!S.open)return `<div class="modal-bg"><div class="modal"><h2>${esc(S.me)}</h2><span class="muted">${S.isAdmin?'Administrateur':'Serveur'} · ${MODE==='mobile'?'télécommande':'caisse'}</span><div class="mfoot"><button class="btn warn" data-a="logout">Se déconnecter</button><button class="btn" data-a="staffclose">Fermer</button></div></div></div>`;
   const c=cat();
   return `<div class="modal-bg"><div class="modal"><h2>Qui est en caisse ?</h2><span class="muted">Ce choix reste sur cet appareil. Les commandes et ventes portent le prénom.</span>
   <div class="pickgrid">${c.staff.map(s=>`<button class="${S.me===s.name?'on':''}" data-a="staffset" data-n="${esc(s.name)}">${esc(s.name)}</button>`).join('')}</div>
   <div class="mfoot"><button class="btn" data-a="staffset" data-n="">Personne</button><button class="btn" data-a="staffclose">Fermer</button></div></div></div>`;
 }
+function vLock(){
+  const n=(S.pin||'').length;
+  return `<div class="scroll"><div class="lock card"><h1>${esc(cat().shop.name||'Comptoir')}</h1><p class="muted">Entrez votre code d'accès</p>
+  <div class="pindots">${n?'●'.repeat(n):'<span class="muted">—</span>'}</div>${S.pinErr?`<p class="ko" style="margin:0">Code inconnu</p>`:''}
+  <div class="pinpad">${[1,2,3,4,5,6,7,8,9].map(d=>`<button data-a="pin" data-d="${d}">${d}</button>`).join('')}<button data-a="pinclr" aria-label="Effacer">C</button><button data-a="pin" data-d="0">0</button><button class="ok" data-a="pinok">OK</button></div></div></div>`;
+}
+function login(u){S.user=u.id;S.me=u.name;S.role=u.role||'serveur';S.isAdmin=S.role==='admin';S.pin='';S.pinErr=false;
+  try{localStorage.setItem('comptoir-user',u.id)}catch(e){}if(!canView(S.view))S.view='salle';render()}
+function lock(){S.user=null;S.me='';S.isAdmin=false;S.role=null;S.pin='';S.staffPick=false;try{localStorage.removeItem('comptoir-user')}catch(e){}render()}
 function vDone(t){
   return `<div class="modal-bg"><div class="modal"><h2>Vente enregistrée</h2><p class="muted" style="margin-top:0">${t.rendu?'Rendez '+eur(t.rendu)+' au client.':'Ticket n° '+t.no+'.'}</p>${receipt(t)}<div class="mfoot" style="margin-top:26px"><button class="btn" data-a="closedone" data-v="salle">Retour à la salle</button>${S.printers&&S.printers.receipt?`<button class="btn" data-a="ptk" data-id="${esc(t.id)}">Imprimer le ticket</button>`:''}<button class="btn primary" data-a="closedone" data-v="caisse">Nouvelle vente</button></div></div></div>`;
 }
@@ -373,9 +392,11 @@ function draw(){
     const n=v==='salle'?nOrders:v==='cuisine'?nBons:0;const lab={salle:'Salle',cuisine:'Cuisine'}[v];
     if(lab){const h=lab+(n?`<span class="badge ${v==='cuisine'?'a':''}">${n}</span>`:'');if(b.innerHTML!==h)b.innerHTML=h}});
   $('#shopName').textContent=cat().shop.name||'Comptoir';
-  const sb=$('#staffBtn');sb.hidden=!((S.sb&&!S.open)||cat().staff.length);sb.textContent=S.me||'Serveur ?';
+  const sb=$('#staffBtn');sb.hidden=pinMode()?!S.user:!(S.sb&&!S.open);sb.textContent=S.user?S.me+(S.me!==ROLES[S.role]?' · '+ROLES[S.role]:''):(S.me||'Serveur ?');
   $('#sync').className='sync'+(S.online?'':' off');$('#sync').title=S.online?'Données enregistrées en ligne':'Données enregistrées dans ce navigateur seulement';
   const m=$('#main');
+  if(S.catLoaded&&pinMode()&&!S.user){document.querySelector('nav').hidden=true;sb.hidden=true;$('#modal').hidden=true;m.innerHTML=vLock();lastView='lock';return}
+  if(S.user){document.querySelector('nav').hidden=false;document.querySelectorAll('#nav button').forEach(b=>{b.hidden=!canView(b.dataset.v)})}
   if(!S.catLoaded){m.innerHTML=`<div class="scroll"><p class="muted">${S.slow?'Les données ne sont pas encore joignables. La page réessaie toute seule.':'Chargement de la caisse…'}</p></div>`;return}
   const editing=document.activeElement&&m.contains(document.activeElement)&&document.activeElement.matches('input[data-f],input[data-stock],input[data-sess],input[data-pf]');
   if(!(S.view==='reglages'&&S.dirty&&$('#savebar'))&&!editing){
@@ -396,13 +417,13 @@ function drawModal(){
   md.innerHTML=h;md.hidden=false;
   if(fid){const a=document.getElementById(fid);if(a&&a.setSelectionRange){a.focus();try{a.setSelectionRange(a.value.length,a.value.length)}catch(e){}}}
 }
-function go(v){if(MODE==='mobile'&&!['salle','caisse'].includes(v))v='salle';S.view=v;S.arm=null;if(v!=='reglages'){S.draft=null;S.dirty=false}render()}
+function go(v){if(MODE==='mobile'&&!['salle','caisse'].includes(v))v='salle';if(!canView(v))v='salle';S.view=v;S.arm=null;if(v!=='reglages'){S.draft=null;S.dirty=false}render()}
 
 /* ---- business actions ---- */
 const parseEur=s=>{const n=parseFloat(String(s).replace(/\s/g,'').replace(',','.'));return isFinite(n)?Math.round(n*100):NaN};
 function addLine(o,p){
   if(avail(p.id)<=0){toast(p.name+' est en rupture');return false}
-  const c=S.course!=null?S.course:defCourse(p.id);
+  const c=isDrink(p.id)?0:(o.cur||0);
   const l=o.lines.find(x=>x.pid===p.id&&x.price===p.price&&!x.note&&!x.free&&lineCourse(x)===c);
   if(l)l.qty++;else o.lines.push({k:rid(),pid:p.id,name:p.name,price:p.price,vat:p.vat,qty:1,sent:0,course:c});
   return true;
@@ -468,6 +489,10 @@ const A={
   blank:async()=>{await store.doc('config/catalog').set({shop:{name:'Mon commerce',address:'',siret:'',footer:'Merci de votre visite'},categories:[],products:[],tables:[],staff:[],notes:NOTES});go('reglages')},
   sample2:async()=>{if(!arm('sample'))return;S.draft=null;S.dirty=false;await store.doc('config/catalog').set(SAMPLE);toast('Carte d\'exemple rechargée');render()},
   staffpick:()=>{S.staffPick=true;drawModal()},
+  pin:e=>{if((S.pin||'').length>=6)return;S.pin=(S.pin||'')+e.dataset.d;S.pinErr=false;const u=users().find(x=>String(x.pin||'')===S.pin);if(u&&!users().some(x=>x!==u&&String(x.pin||'').startsWith(S.pin)))return login(u);render()},
+  pinclr:()=>{S.pin='';S.pinErr=false;render()},
+  pinok:()=>{const u=users().find(x=>String(x.pin||'')===S.pin);if(u)login(u);else{S.pin='';S.pinErr=true;render()}},
+  lock:()=>lock(),
   staffset:e=>{S.me=e.dataset.n;try{localStorage.setItem('comptoir-staff',S.me)}catch(x){}S.staffPick=false;render()},
   staffclose:()=>{S.staffPick=false;drawModal()},
   table:e=>{const t=e.dataset.t;const o=orderFor(t)||newOrder(t);S.cur=o.id;S.sheet=false;go('caisse')},
@@ -486,7 +511,8 @@ const A={
   send:()=>{const o=S.orders[S.cur];if(o)sendKitchen(o)},
   reprint:()=>{const o=S.orders[S.cur];if(o)reprintOrder(o)},
   claim:()=>{const o=S.orders[S.cur];if(o)claimCourse(o)},
-  course:e=>{const v=e.dataset.c;S.course=v===''?null:+v;render()},
+  course:e=>{const o=S.orders[S.cur];if(!o)return;o.cur=+e.dataset.c;saveOrder(o.id);render()},
+  nextcourse:()=>{const o=S.orders[S.cur];if(!o)return;o.cur=Math.min(3,(o.cur||0)+1);saveOrder(o.id);toast('Les prochains produits iront en '+COURSES[o.cur].toLowerCase()+' (sauf boissons)');render()},
   lcourse:e=>{const o=S.orders[S.cur];const l=o&&o.lines[S.lineEdit];if(!l)return;l.course=+e.dataset.c;saveOrder(o.id);render()},
   bonreprint:e=>{const b=S.bons[e.dataset.id];if(!b)return;const o=S.orders[b.orderId];
     if(!printerList().length){toast('Aucune imprimante dans Réglages > Imprimantes réseau');return}
@@ -569,9 +595,15 @@ const A={
   addcat:()=>{S.draft.categories.push({id:'c'+rid(),name:'Nouvelle catégorie',color:'#3a7bd5',kitchen:false});dirty(true);rerenderSettings()},
   addprod:()=>{S.draft.products.push({id:'p'+rid(),name:'Nouveau produit',cat:S.draft.categories[0].id,price:0,vat:10});dirty(true);rerenderSettings()},
   addtable:()=>{S.draft.tables.push({id:'t'+rid(),name:String(S.draft.tables.length+1),zone:'Salle'});dirty(true);rerenderSettings()},
-  addstaff:()=>{S.draft.staff.push({id:'s'+rid(),name:'Nouveau serveur'});dirty(true);rerenderSettings()},
+  addstaff:()=>{S.draft.staff.push({id:'s'+rid(),name:'Nouvel utilisateur',role:'serveur',pin:''});dirty(true);rerenderSettings()},
   del:e=>{const k=e.dataset.k,i=+e.dataset.i;if(k==='categories'&&S.draft.products.some(p=>p.cat===S.draft.categories[i].id)){toast('Videz d\'abord les produits de cette catégorie');return}S.draft[k].splice(i,1);dirty(true);rerenderSettings()},
-  save:async()=>{if(!S.isAdmin){toast('Réservé aux administrateurs');return}try{await store.doc('config/catalog').set(S.draft);S.dirty=false;S.draft=null;toast('Réglages enregistrés');render()}catch(err){toast('Enregistrement impossible ('+(err&&err.code||'erreur')+')')}},
+  save:async()=>{if(!S.isAdmin){toast('Réservé aux administrateurs');return}
+    if(pinMode()&&S.draft){const pins=S.draft.staff.map(u=>String(u.pin||'').trim());
+      if(S.draft.staff.some(u=>u.pin&&!/^\d{2,6}$/.test(String(u.pin).trim()))){toast('Les codes doivent faire 2 à 6 chiffres');return}
+      if(S.draft.staff.some(u=>!u.pin)){toast('Chaque utilisateur doit avoir un code');return}
+      if(new Set(pins).size!==pins.length){toast('Deux utilisateurs ont le même code');return}
+      if(!S.draft.staff.some(u=>u.role==='admin')&&pins.includes('10')){toast('Le code 10 est réservé à l\'administrateur');return}
+      S.draft.staff.forEach(u=>u.pin=String(u.pin).trim())}try{await store.doc('config/catalog').set(S.draft);S.dirty=false;S.draft=null;toast('Réglages enregistrés');render()}catch(err){toast('Enregistrement impossible ('+(err&&err.code||'erreur')+')')}},
   discard:()=>{S.draft=null;S.dirty=false;render()}
 };
 
@@ -709,7 +741,10 @@ function subscribe(){
   store.collection('printq').onSnapshot(q=>{const next={};q.docs.forEach(d=>{next[d.id]={...JSON.parse(JSON.stringify(d.data())),id:d.id}});S.jobs=next;render();pump()},()=>{});
   const slow=setTimeout(()=>{S.slow=true;render()},10000);
   const err=e=>{toast('Données indisponibles ('+(e&&e.code||'erreur')+')')};
-  store.doc('config/catalog').onSnapshot(s=>{clearTimeout(slow);S.catLoaded=true;S.catalog=s.exists?s.data():null;indexCatalog();render()},e=>{clearTimeout(slow);S.catLoaded=true;err(e);render()});
+  store.doc('config/catalog').onSnapshot(s=>{clearTimeout(slow);S.catLoaded=true;S.catalog=s.exists?s.data():null;indexCatalog();
+    if(pinMode()){let saved=null;try{saved=localStorage.getItem('comptoir-user')}catch(x){}const id=S.user||saved;const u=id&&users().find(x=>x.id===id);
+      if(u){S.user=u.id;S.me=u.name;S.role=u.role||'serveur';S.isAdmin=S.role==='admin'}else if(S.user){S.user=null;S.isAdmin=false;S.me=''}}
+    render()},e=>{clearTimeout(slow);S.catLoaded=true;err(e);render()});
   store.collection('orders').onSnapshot(q=>{const next={};q.docs.forEach(d=>{next[d.id]=JSON.parse(JSON.stringify(d.data()))});
     S.orders=keepLocal('orders/',next,S.orders);if(S.cur&&!S.orders[S.cur]){S.cur=null;S.pay=null;S.lineEdit=null;S.move=null}render()},err);
   store.collection('tickets').orderBy('no','desc').limit(TICKET_WINDOW).onSnapshot(q=>{S.tickets=q.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(b.no||0)-(a.no||0));render()},err);
@@ -783,10 +818,10 @@ tick();setInterval(()=>{tick();if((S.view==='salle'||S.view==='cuisine')&&!$('#m
   if(cfg.supabaseUrl&&cfg.supabaseKey&&window.supabase){
     S.sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'comptoir-auth'}});
     if(cfg.login===false){ // mode sans connexion : tout le monde est administrateur
-      S.open=true;S.role='admin';S.isAdmin=true;store=window.createSupabaseStore(S.sb);S.online=true;subscribe();render();return}
+      S.open=true;S.role=null;S.isAdmin=false;store=window.createSupabaseStore(S.sb);S.online=true;subscribe();render();return}
     const {data:{session}}=await S.sb.auth.getSession();
     if(!session){showLogin();return}
     await startOnline(session);
-  }else{store=localDB();S.online=false;S.isAdmin=true;subscribe();render()}
+  }else{store=localDB();S.online=false;S.isAdmin=false;subscribe();render()}
 })();
 }
