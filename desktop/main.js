@@ -46,11 +46,21 @@ ipcMain.handle('comptoir:print', async (_e, job) => {
   if (!bytes.length || bytes.length > 512 * 1024) throw new Error('bon vide ou trop grand');
   await new Promise((resolve, reject) => {
     const sock = net.createConnection({ host: ip, port });
-    let done = false;
-    const finish = (err) => { if (done) return; done = true; sock.destroy(); err ? reject(err) : resolve(); };
-    sock.setTimeout(5000, () => finish(new Error('imprimante injoignable (' + ip + ':' + port + ')')));
-    sock.on('connect', () => sock.end(bytes));
-    sock.on('error', (err) => finish(new Error(err.code === 'ECONNREFUSED' ? 'connexion refusée par ' + ip : err.message)));
+    let done = false, connected = false;
+    const finish = (err) => { if (done) return; done = true; clearTimeout(t); sock.destroy(); err ? reject(err) : resolve(); };
+    // Connexion parfois lente en Wi-Fi : 20 s pour se connecter.
+    const t = setTimeout(() => finish(new Error(connected ? 'imprimante muette (' + ip + ':' + port + ')' : 'imprimante injoignable (' + ip + ':' + port + ')')), 20000);
+    sock.setNoDelay(true);
+    sock.on('connect', () => {
+      connected = true;
+      // Beaucoup d'imprimantes ne ferment jamais la connexion : on considère le bon
+      // envoyé dès que les octets sont partis, puis on ferme nous-mêmes.
+      sock.write(bytes, (err) => { if (err) return finish(err); setTimeout(() => finish(), 800); });
+    });
+    sock.on('error', (err) => {
+      if (err.code === 'ECONNRESET' && connected) return finish(); // l'imprimante a coupé après réception
+      finish(new Error(err.code === 'ECONNREFUSED' ? 'connexion refusée par ' + ip : err.message));
+    });
     sock.on('close', () => finish());
   });
   return true;
