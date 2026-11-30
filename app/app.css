@@ -254,3 +254,5 @@ body[data-mode=mobile] .clock{display:none}
 .coursebar button{flex:none}
 body[data-mode=mobile] .t-foot .chips:not(.coursebar),body[data-mode=mobile] .t-foot .sum>.muted,body[data-mode=mobile] .t-foot .sum>.num.muted{display:none}
 .coursebar>span{flex:none}
+.slip header.cx{background:#8e1b1b}
+.slip.cx li{text-decoration:line-through;text-decoration-thickness:2px}

@@ -210,6 +210,9 @@ function vCaisse(){
 }
 function slip(b){
   const m=mins(b.at);const cls=b.done?'':m>=20?'late':m>=10?'mid':'';
+  if(b.cancel)return `<div class="slip cx ${b.done?'done':''}"><header class="cx"><span>ANNULATION · ${esc(b.where)}</span><span class="num">${fmtH(b.at)}</span></header>
+  <ul>${b.items.map(i=>`<li><b>−${i.qty} ×</b> ${esc(i.name)}${i.note?`<i>${esc(i.note)}</i>`:''}</li>`).join('')}</ul>${jobStatus(b.id)}
+  <button data-a="${b.done?'bonundo':'bondone'}" data-id="${esc(b.id)}">${b.done?'Remettre':'Vu'}</button></div>`;
   return `<div class="slip ${b.done?'done':''}"><header class="${cls}"><span>${esc(b.where)}</span><span class="num">${b.done?'prêt '+fmtH(b.doneAt):m+' min'}</span></header>
   <ul>${(()=>{const o=S.orders[b.orderId];const called=o?o.called:null;let prev=-1;return b.items.slice().sort((x,y)=>(x.course||0)-(y.course||0)).map(i=>{const c=i.course||0;const wait=c>0&&called!=null&&c>called;
     const h=c!==prev&&b.items.some(x=>(x.course||0)!==(b.items[0].course||0))?`<li class="ch${wait?' wait':''}">${esc(courseLabel(c,called))}</li>`:(c!==prev&&wait?`<li class="ch wait">${esc(courseLabel(c,called))}</li>`:'');prev=c;
@@ -219,7 +222,7 @@ function slip(b){
 }
 function vCuisine(){
   const open=openBons();const done=Object.values(S.bons).filter(b=>b.done).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,8);
-  const tot={};open.forEach(b=>b.items.forEach(i=>{tot[i.name]=(tot[i.name]||0)+i.qty}));
+  const tot={};open.forEach(b=>b.items.forEach(i=>{tot[i.name]=(tot[i.name]||0)+(b.cancel?-i.qty:i.qty)}));Object.keys(tot).forEach(k=>{if(tot[k]<=0)delete tot[k]});
   return `<div class="scroll"><div class="head"><div><h1>Cuisine</h1><p class="muted" style="margin:6px 0 0">${open.length} bon${open.length>1?'s':''} en préparation, du plus ancien au plus récent. Ouvrez cet écran sur la tablette de la cuisine.</p></div></div>
   ${Object.keys(tot).length?`<div class="chips" style="margin-top:16px"><span class="muted" style="font-size:13px">À produire :</span>${Object.entries(tot).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span class="tag" style="font-size:14px;color:var(--ink)">${v} × ${esc(k)}</span>`).join('')}</div>`:''}
   <div class="rail">${open.map(slip).join('')||`<div class="card muted">Aucun bon en attente. Les plats envoyés depuis la caisse arrivent ici.</div>`}</div>
@@ -423,6 +426,22 @@ async function sendKitchen(o){
   unsent(o).forEach(l=>{l.sent=l.qty;if(l.course==null)l.course=lineCourse(l)});saveOrder(o.id);
   toast(all.reduce((s,i)=>s+i.qty,0)+' article(s) envoyé(s)'+(np?' · '+np+' bon(s) à imprimer':''));render();
 }
+// Annulation d'articles déjà envoyés : bon « ANNULATION » regroupé après 3 s sans autre retrait.
+const cxBuf={};
+function cancelSent(o,l,n){
+  if(!(n>0)||!isSendable(l.pid))return;
+  const b=cxBuf[o.id]||(cxBuf[o.id]={orderId:o.id,where:orderName(o),items:{}});b.where=orderName(o);
+  const k=l.pid+'|'+(l.note||'')+'|'+lineCourse(l);const it=b.items[k]||(b.items[k]={name:l.name,qty:0,note:l.note||'',cat:(pIdx[l.pid]||{}).cat||'',course:lineCourse(l),screen:isKitchen(l.pid)});it.qty+=n;
+  clearTimeout(b.t);b.t=setTimeout(()=>flushCancel(o.id),3000);
+}
+function flushCancel(id){
+  const b=cxBuf[id];if(!b)return;delete cxBuf[id];clearTimeout(b.t);
+  const all=Object.values(b.items).filter(i=>i.qty>0);if(!all.length)return;
+  const at=new Date().toISOString();const scr=all.filter(i=>i.screen);let bonId=null;
+  if(scr.length){const x={id:rid(),orderId:id,where:b.where,at,cancel:true,items:scr.map(({name,qty,note,cat,course})=>({name,qty,note,cat,course})),staff:S.me||null,done:false};S.bons[x.id]=x;bonId=x.id;queueWrite('bons/'+x.id,()=>S.bons[x.id]||null)}
+  let np=0;printerList().forEach(pr=>{const its=all.filter(i=>(pr.cats||[]).includes(i.cat));if(its.length){np++;queueJob({id:rid(),kind:'annul',printer:pr.id,printerName:pr.name,bonId,orderId:id,where:b.where,at,staff:S.me||null,items:its.map(({name,qty,note})=>({name,qty,note})),status:'pending'})}});
+  toast('Annulation envoyée en cuisine'+(np?' · '+np+' bon(s) à imprimer':''));render();
+}
 // Réimprime tout ce qui a déjà été envoyé pour cette commande (duplicata).
 function reprintOrder(o){
   const at=new Date().toISOString();const sent=o.lines.filter(l=>isSendable(l.pid)&&(l.sent||0)>0).map(l=>({name:l.name,qty:l.sent,note:l.note||'',cat:(pIdx[l.pid]||{}).cat||'',course:lineCourse(l)}));
@@ -461,7 +480,7 @@ const A={
     if(addLine(o,p)){saveOrder(o.id);render()}},
   qty:e=>{const o=S.orders[S.cur];const i=+e.dataset.i;const l=o.lines[i];if(!l)return;
     if(+e.dataset.d>0&&avail(l.pid)<=l.qty&&avail(l.pid)!==Infinity){toast('Stock insuffisant');return}
-    l.qty+=+e.dataset.d;if(l.qty<=0)o.lines.splice(i,1);else if(l.sent>l.qty)l.sent=l.qty;saveOrder(o.id);render()},
+    l.qty+=+e.dataset.d;const nq=Math.max(0,l.qty);if((l.sent||0)>nq){cancelSent(o,l,l.sent-nq);l.sent=nq}if(l.qty<=0)o.lines.splice(i,1);saveOrder(o.id);render()},
   cov:e=>{const o=S.orders[S.cur];o.covers=Math.max(1,(o.covers||1)+ +e.dataset.d);saveOrder(o.id);render()},
   disc:e=>{const o=S.orders[S.cur];o.disc=+e.dataset.p;saveOrder(o.id);render()},
   send:()=>{const o=S.orders[S.cur];if(o)sendKitchen(o)},
@@ -474,14 +493,14 @@ const A={
     let np=0;printerList().forEach(pr=>{const its=b.items.filter(i=>(pr.cats||[]).includes(i.cat));if(its.length){np++;queueJob({id:rid(),kind:'bon',dup:true,printer:pr.id,printerName:pr.name,bonId:b.id,orderId:b.orderId,where:b.where,at:new Date().toISOString(),staff:S.me||null,called:o?o.called:null,items:its.map(({name,qty,note,course})=>({name,qty,note,course})),status:'pending'})}});
     toast(np?'Bon renvoyé à l\'impression':'Aucune imprimante ne reçoit ces catégories');render()},
   hold:()=>{const o=S.orders[S.cur];if(o&&!o.lines.length&&!paidOf(o)){delete S.orders[o.id];saveOrder(o.id)}else if(o&&unsent(o).length)toast('Pensez à envoyer en cuisine');S.cur=null;go('salle')},
-  cancel:()=>{if(!arm('cancel'))return;const id=S.cur;delete S.orders[id];saveOrder(id);S.cur=null;toast('Commande annulée');go('salle')},
+  cancel:()=>{if(!arm('cancel'))return;const id=S.cur;const co=S.orders[id];if(co){co.lines.forEach(l=>cancelSent(co,l,l.sent||0));flushCancel(id)}delete S.orders[id];saveOrder(id);S.cur=null;toast('Commande annulée');go('salle')},
   sheet:()=>{S.sheet=!S.sheet;render()},
   ledit:e=>{S.lineEdit=+e.dataset.i;drawModal()},
-  lq:e=>{const o=S.orders[S.cur];const l=o.lines[S.lineEdit];l.qty=Math.max(1,l.qty+ +e.dataset.d);if(l.sent>l.qty)l.sent=l.qty;saveOrder(o.id);render()},
+  lq:e=>{const o=S.orders[S.cur];const l=o.lines[S.lineEdit];l.qty=Math.max(1,l.qty+ +e.dataset.d);if((l.sent||0)>l.qty){cancelSent(o,l,l.sent-l.qty);l.sent=l.qty}saveOrder(o.id);render()},
   lnq:e=>{const o=S.orders[S.cur];const l=o.lines[S.lineEdit];const n=e.dataset.n;const parts=(l.note||'').split(',').map(s=>s.trim()).filter(Boolean);
     const i=parts.indexOf(n);if(i>=0)parts.splice(i,1);else parts.push(n);l.note=parts.join(', ');saveOrder(o.id);render()},
   lfree:()=>{const o=S.orders[S.cur];const l=o.lines[S.lineEdit];l.free=!l.free;saveOrder(o.id);render()},
-  ldel:()=>{const o=S.orders[S.cur];o.lines.splice(S.lineEdit,1);S.lineEdit=null;saveOrder(o.id);render()},
+  ldel:()=>{const o=S.orders[S.cur];const dl=o.lines[S.lineEdit];if(dl)cancelSent(o,dl,dl.sent||0);o.lines.splice(S.lineEdit,1);S.lineEdit=null;saveOrder(o.id);render()},
   lclose:()=>{S.lineEdit=null;document.activeElement&&document.activeElement.blur();render()},
   move:()=>{S.move=true;drawModal()},
   moveclose:()=>{S.move=null;drawModal()},
@@ -567,6 +586,9 @@ function escpos(){const b=[27,64,27,116,19];const api={
 const wrapT=(t,w)=>{const out=[];let cur='';String(t).split(/\s+/).forEach(x=>{while(x.length>w){if(cur){out.push(cur);cur=''}out.push(x.slice(0,w));x=x.slice(w)}if(!cur)cur=x;else if((cur+' '+x).length<=w)cur+=' '+x;else{out.push(cur);cur=x}});if(cur)out.push(cur);return out.length?out:['']};
 const lr=(l,r,w)=>{l=String(l);r=String(r).replace(/ /g,' ');const sp=w-r.length-1;if(l.length>sp)l=l.slice(0,Math.max(0,sp));return l+' '.repeat(Math.max(1,w-l.length-r.length))+r};
 function bonBytes(j,pr){const w=pr.width||42;const e=escpos();
+  if(j.kind==='annul'){e.align(1).raw(29,66,1).size(0x11).bold(1).line(' ANNULATION ').raw(29,66,0).line(j.where).size(0).bold(0).line(pr.name+' - '+fmtH(j.at)+(j.staff?' - '+j.staff:'')).align(0).line('-'.repeat(w));
+    j.items.forEach(i=>{e.size(0x01).bold(1);wrapT('-'+i.qty+' x '+i.name,w).forEach(x=>e.line(x));e.size(0).bold(0);if(i.note)wrapT(i.note,w-4).forEach(x=>e.line('  > '+x))});
+    return e.line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
   if(j.kind==='reclame'){e.align(1).size(0x11).bold(1).line('RECLAME').line(PRINT_COURSE[j.course]||'SUITE').line(j.where).size(0).bold(0).line(fmtH(j.at)+(j.staff?' - '+j.staff:'')).align(0).line('-'.repeat(w));
     j.items.forEach(i=>{wrapT(i.qty+' x '+i.name,w).forEach(x=>e.line(x));if(i.note)wrapT(i.note,w-4).forEach(x=>e.line('  > '+x))});
     return e.line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
