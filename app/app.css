@@ -267,3 +267,4 @@ body[data-mode=mobile] .t-foot .chips:not(.coursebar),body[data-mode=mobile] .t-
 .pinpad button.ok{background:var(--ink);color:var(--bg,#fff)}
 .coursebar .next{background:var(--ink);color:var(--panel);border-color:var(--ink);font-weight:700}
 .erow.s{grid-template-columns:minmax(0,1fr) auto 90px 44px}
+.askf{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--amber)}

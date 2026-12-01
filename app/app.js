@@ -343,7 +343,8 @@ function vPay(){
   <div class="quick"><button data-a="qa" data-v="${rest}">Exact</button>${[2,3,4].map(n=>`<button data-a="qa" data-v="${Math.ceil(rest/n)}">÷ ${n}</button>`).join('')}${p.m==='esp'?[500,1000,2000,5000].map(v=>`<button data-a="qa" data-v="${v}">${v/100} €</button>`).join(''):''}</div>
   ${items.length>1?`<p class="muted" style="font-size:13px;margin:10px 0 0">Payer par articles : touchez ce que la personne a pris</p><div class="items">${o.lines.filter(l=>!l.free).map(l=>`<button data-a="qitem" data-v="${Math.round(l.price*f)}"><span>${esc(l.name)}</span><b class="num">+ ${eur(Math.round(l.price*f))}</b></button>`).join('')}</div>`:''}</div>
   <div class="keypad">${['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(k=>`<button data-a="key" data-k="${k}">${k}</button>`).join('')}</div></div>`:''}
-  <ul class="paid">${pays.map((x,i)=>`<li><span>${esc(payL(x.m))}${x.at?` <span class="muted" style="font-size:13px">${fmtH(x.at)}</span>`:''}</span><span><b class="num">${eur(x.a)}</b> <button class="del" style="height:32px;width:32px" data-a="rmpay" data-i="${i}" aria-label="Retirer">×</button></span></li>`).join('')}</ul>
+  ${p.askFiche!=null&&pays[p.askFiche]&&S.printers&&S.printers.receipt?`<div class="askf"><span>Paiement fractionné : imprimer la fiche repas de <b>${eur(pays[p.askFiche].a)}</b> ?</span><span><button class="btn sm" data-a="fichenot">Non</button> <button class="btn sm primary" data-a="fichepay" data-i="${p.askFiche}">Imprimer</button></span></div>`:''}
+  <ul class="paid">${pays.map((x,i)=>`<li><span>${esc(payL(x.m))}${x.at?` <span class="muted" style="font-size:13px">${fmtH(x.at)}</span>`:''}</span><span>${S.printers&&S.printers.receipt&&pays.length>1?`<button class="btn sm" data-a="fichepay" data-i="${i}">Fiche</button> `:''}<b class="num">${eur(x.a)}</b> <button class="del" style="height:32px;width:32px" data-a="rmpay" data-i="${i}" aria-label="Retirer">×</button></span></li>`).join('')}</ul>
   ${rendu?`<div class="change"><span>Rendu monnaie</span><span class="num">${eur(rendu)}</span></div>`:''}
   <div class="mfoot"><button class="btn" data-a="closepay">Fermer</button><button class="btn pay" data-a="validate" ${rest<=0&&!p.busy?'':'disabled'}>Valider la vente</button></div></div></div>`;
 }
@@ -382,7 +383,7 @@ function login(u){S.user=u.id;S.me=u.name;S.role=u.role||'serveur';S.isAdmin=S.r
   try{localStorage.setItem('comptoir-user',u.id)}catch(e){}if(!canView(S.view))S.view='salle';render()}
 function lock(){S.user=null;S.me='';S.isAdmin=false;S.role=null;S.pin='';S.staffPick=false;try{localStorage.removeItem('comptoir-user')}catch(e){}render()}
 function vDone(t){
-  return `<div class="modal-bg"><div class="modal"><h2>Vente enregistrée</h2><p class="muted" style="margin-top:0">${t.rendu?'Rendez '+eur(t.rendu)+' au client.':'Ticket n° '+t.no+'.'}</p>${receipt(t)}<div class="mfoot" style="margin-top:26px"><button class="btn" data-a="closedone" data-v="salle">Retour à la salle</button>${S.printers&&S.printers.receipt?`<button class="btn" data-a="ptk" data-id="${esc(t.id)}">Imprimer le ticket</button>`:''}<button class="btn primary" data-a="closedone" data-v="caisse">Nouvelle vente</button></div></div></div>`;
+  return `<div class="modal-bg"><div class="modal"><h2>Vente enregistrée</h2><p class="muted" style="margin-top:0">${t.rendu?'Rendez '+eur(t.rendu)+' au client.':'Ticket n° '+t.no+'.'}</p>${receipt(t)}<div class="mfoot" style="margin-top:26px"><button class="btn" data-a="closedone" data-v="salle">Retour à la salle</button>${S.printers&&S.printers.receipt?`<button class="btn" data-a="fichedone">Fiche repas</button>`:''}${S.printers&&S.printers.receipt?`<button class="btn" data-a="ptk" data-id="${esc(t.id)}">Imprimer le ticket</button>`:''}<button class="btn primary" data-a="closedone" data-v="caisse">Nouvelle vente</button></div></div></div>`;
 }
 
 /* ---- render (batched once per frame) ---- */
@@ -412,7 +413,7 @@ function draw(){
   drawModal();
 }
 function drawModal(){
-  const md=$('#modal');const h=S.done?vDone(S.done):S.pay?vPay():S.lineEdit!=null?vLine():S.move?vMove():S.staffPick?vStaff():'';
+  const md=$('#modal');const h=S.fiche?vFiche():S.done?vDone(S.done):S.pay?vPay():S.lineEdit!=null?vLine():S.move?vMove():S.staffPick?vStaff():'';
   if(!h){if(!md.hidden){md.hidden=true;md.innerHTML=''}return}
   const ae=document.activeElement;const fid=ae&&md.contains(ae)&&ae.id;
   if(fid==='lnote'||fid==='lprice')return;
@@ -436,13 +437,19 @@ function jobStatus(bonId){
     return '<div class="pst '+c+'">'+esc(t)+'</div>'}).join('');
 }
 function queueJob(j){S.jobs[j.id]=j;store.doc('printq/'+j.id).set(j).catch(e=>toast('Bon non transmis à l\'imprimante ('+(e&&e.code||'erreur')+')'))}
-// Fiche repas (addition provisoire) pour une table pas encore encaissée.
-function printNote(o){const pr=printerList().find(p=>p.id===(S.printers&&S.printers.receipt));if(!pr){toast('Choisissez une imprimante des tickets clients dans Réglages > Imprimantes réseau');return}
-  if(!o.lines.length){toast('La commande est vide');return}
-  const t=totals(o.lines,o.disc);const paid=paidOf(o);
-  queueJob({id:rid(),kind:'note',printer:pr.id,printerName:pr.name,at:new Date().toISOString(),where:orderName(o),staff:S.me||null,
-    note:{where:orderName(o),covers:o.covers||1,staff:o.staff||S.me||null,openedAt:o.openedAt,lines:o.lines.map(l=>({name:l.name,qty:l.qty,price:l.price,free:!!l.free,note:l.note||''})),disc:o.disc||0,brut:t.brut,remise:t.remise,ttc:t.ttc,vat:t.vat,paid},status:'pending'});
-  toast('Fiche repas envoyée à '+pr.name);render()}
+// Fiche repas : justificatif sans détail (montant + TVA), divisible en plusieurs fiches.
+function ficheFor(o){const t=totals(o.lines,o.disc);return{where:orderName(o),covers:o.covers||1,total:t.ttc,vat:t.vat,amount:Math.max(0,t.ttc),n:1}}
+function printFiches(f,amounts){const pr=printerList().find(p=>p.id===(S.printers&&S.printers.receipt));if(!pr){toast('Choisissez une imprimante des tickets clients dans Réglages > Imprimantes réseau');return false}
+  const at=new Date().toISOString();amounts.forEach((a,k)=>queueJob({id:rid(),kind:'note',printer:pr.id,printerName:pr.name,at,where:f.where,
+    note:{where:f.where,covers:f.covers,amount:a,total:f.total,vat:f.vat,part:k+1,parts:amounts.length,date:at},status:'pending'}));
+  toast(amounts.length>1?amounts.length+' fiches repas envoyées à '+pr.name:'Fiche repas envoyée à '+pr.name);return true}
+const splitAmt=(tot,n)=>{const b=Math.floor(tot/n);return Array.from({length:n},(_,k)=>k<n-1?b:tot-b*(n-1))};
+function vFiche(){const f=S.fiche;const parts=splitAmt(f.amount,f.n);
+  return `<div class="modal-bg"><div class="modal"><h2>Fiche repas · ${esc(f.where)}</h2><span class="muted">Justificatif sans le détail des produits : montant TTC et TVA seulement.</span>
+  <div class="form" style="margin-top:16px"><div class="field"><label for="famt">Montant à justifier (€)</label><input type="text" inputmode="decimal" id="famt" value="${e2(f.amount)}" style="max-width:160px"></div>
+  <div class="field"><label>Diviser en</label><div class="stepper" style="width:max-content"><button data-a="fn" data-d="-1" aria-label="Moins">−</button><span>${f.n}</span><button data-a="fn" data-d="1" aria-label="Plus">+</button></div></div>
+  <p style="margin:0">${f.n>1?`${f.n} fiches : ${parts.map(eur).join(' · ')}`:`1 fiche de ${eur(f.amount)}`}</p></div>
+  <div class="mfoot"><button class="btn" data-a="ficheclose">Fermer</button><button class="btn primary" data-a="ficheprint" ${f.amount>0?'':'disabled'}>Imprimer</button></div></div></div>`}
 function printTicket(t){const pr=printerList().find(p=>p.id===(S.printers&&S.printers.receipt));if(!pr){toast('Aucune imprimante de tickets dans Réglages');return}
   queueJob({id:rid(),kind:'ticket',printer:pr.id,printerName:pr.name,at:new Date().toISOString(),where:tName(t),ticket:t,status:'pending'});toast('Ticket envoyé à '+pr.name);render()}
 async function sendKitchen(o){
@@ -518,7 +525,13 @@ const A={
   cov:e=>{const o=S.orders[S.cur];o.covers=Math.max(1,(o.covers||1)+ +e.dataset.d);saveOrder(o.id);render()},
   disc:e=>{const o=S.orders[S.cur];o.disc=+e.dataset.p;saveOrder(o.id);render()},
   send:()=>{const o=S.orders[S.cur];if(o)sendKitchen(o)},
-  note:()=>{const o=S.orders[S.cur];if(o)printNote(o)},
+  note:()=>{const o=S.orders[S.cur];if(!o)return;const f=ficheFor(o);f.amount=Math.max(0,f.total-paidOf(o));S.fiche=f;drawModal()},
+  fn:e=>{S.fiche.n=Math.max(1,Math.min(20,S.fiche.n+ +e.dataset.d));drawModal()},
+  ficheclose:()=>{S.fiche=null;render()},
+  ficheprint:()=>{const f=S.fiche;if(!f)return;if(printFiches(f,splitAmt(f.amount,f.n))){S.fiche=null;render()}},
+  fichepay:e=>{const o=S.orders[S.pay.id];const x=o&&o.payments[+e.dataset.i];if(!x)return;const f=ficheFor(o);S.pay.askFiche=null;printFiches(f,[x.a]);render()},
+  fichedone:()=>{const t=S.done;if(!t)return;S.fiche={where:tName(t),covers:t.covers||1,total:t.ttc,vat:t.vat,amount:t.ttc,n:1};drawModal()},
+  fichenot:()=>{S.pay.askFiche=null;drawModal()},
   reprint:()=>{const o=S.orders[S.cur];if(o)reprintOrder(o)},
   claim:()=>{const o=S.orders[S.cur];if(o)claimCourse(o)},
   course:e=>{const o=S.orders[S.cur];if(!o)return;o.cur=+e.dataset.c;saveOrder(o.id);render()},
@@ -558,8 +571,8 @@ const A={
     let a=parseEur($('#amt')?$('#amt').value:p.amt);if(!(a>0)){toast('Montant invalide');return}
     if(p.m!=='esp'&&a>rest){a=rest;toast('Montant ramené au reste dû (seules les espèces donnent du rendu)')}
     o.payments=[...(o.payments||[]),{m:p.m,a,at:new Date().toISOString(),staff:S.me||null}];saveOrder(o.id);
-    const r2=rest-a;p.amt=r2>0?e2(r2):'';p.fresh=true;p.itemMode=false;render()},
-  rmpay:e=>{const o=S.orders[S.pay.id];o.payments.splice(+e.dataset.i,1);saveOrder(o.id);render()},
+    const r2=rest-a;p.amt=r2>0?e2(r2):'';p.fresh=true;p.itemMode=false;if(r2>0||o.payments.length>1)p.askFiche=o.payments.length-1;render()},
+  rmpay:e=>{S.pay.askFiche=null;const o=S.orders[S.pay.id];o.payments.splice(+e.dataset.i,1);saveOrder(o.id);render()},
   closepay:()=>{S.pay=null;render()},
   validate:async()=>{const p=S.pay;if(p.busy)return;const o=S.orders[p.id];const t=totals(o.lines,o.disc);const paid=paidOf(o);if(paid<t.ttc)return;
     p.busy=true;drawModal();
@@ -656,35 +669,12 @@ function ticketBytes(t,pr){const w=pr.width||42;const sh=cat().shop;const e=escp
   (t.payments||[]).forEach(p=>e.line(lr(payL(p.m),m(p.a),w)));if(t.rendu)e.line(lr('Rendu monnaie',m(t.rendu),w));
   return e.align(1).line('').line(sh.footer||'Merci de votre visite').raw(10,10,10).cut().bytes()}
 function noteBytes(n,pr){const w=pr.width||42;const sh=cat().shop;const e=escpos();const m=c=>eur(c).replace(/ /g,' ');
-  e.align(1).size(0x11).bold(1).line(sh.name||'Comptoir').size(0).bold(0);if(sh.address)wrapT(sh.address,w).forEach(x=>e.line(x));
-  e.line('').bold(1).line('FICHE REPAS').bold(0).line('Note provisoire - non valable comme ticket').align(0).line('-'.repeat(w));
-  e.line(lr(n.where,(n.covers||1)+' couv.',w)).line(lr(fmtD(new Date()),n.staff?'Serveur : '+n.staff:'',w)).line('-'.repeat(w));
-  n.lines.forEach(l=>{e.line(lr(l.qty+' x '+l.name,l.free?'OFFERT':m(l.price*l.qty),w));if(l.qty>1&&!l.free)e.line('   '+m(l.price)+' l\'unité')});
-  e.line('-'.repeat(w));if(n.remise)e.line(lr('Sous-total',m(n.brut),w)).line(lr('Remise '+n.disc+' %','-'+m(n.remise),w));
-  e.size(0x11).bold(1).line(lr('TOTAL',m(n.ttc),Math.floor(w/2))).size(0).bold(0);
-  (n.vat||[]).forEach(v=>e.line(lr('dont TVA '+pct(v.rate),m(v.tva),w)));
-  if(n.paid)e.line(lr('Déjà réglé','-'+m(n.paid),w)).bold(1).line(lr('RESTE A PAYER',m(n.ttc-n.paid),w)).bold(0);
-  if((n.covers||1)>1)e.line(lr('Soit par personne ('+n.covers+')',m(Math.ceil((n.ttc-(n.paid||0))/n.covers)),w));
+  e.align(1).size(0x11).bold(1).line(sh.name||'Comptoir').size(0).bold(0);if(sh.address)wrapT(sh.address,w).forEach(x=>e.line(x));if(sh.siret)e.line('SIRET '+sh.siret);
+  e.line('').size(0x11).bold(1).line('FICHE REPAS').size(0).bold(0);if(n.parts>1)e.line('Fiche '+n.part+' / '+n.parts);e.align(0).line('-'.repeat(w));
+  e.line(lr('Date',fmtD(n.date||new Date()),w)).line(lr(n.where,(n.covers||1)+' couv.',w)).line('-'.repeat(w));
+  e.size(0x11).bold(1).line(lr('MONTANT TTC',m(n.amount),Math.floor(w/2))).size(0).bold(0);
+  const f=n.total?n.amount/n.total:0;(n.vat||[]).forEach(v=>{const ttc=Math.round(v.ttc*f),tva=Math.round(v.tva*f);if(ttc)e.line(lr('dont TVA '+pct(v.rate)+' (HT '+m(ttc-tva)+')',m(tva),w))});
   return e.line('-'.repeat(w)).align(1).line(sh.footer||'Merci de votre visite').raw(10,10,10).cut().bytes()}
-const repPrinter=()=>printerList().find(p=>p.id===(S.printers&&S.printers.receipt))||null;
-const xKeyOf=open=>open.length+':'+(open[0]?open[0].id:'');
-function printReport(kind,z){const pr=repPrinter();if(!pr){toast('Choisissez une imprimante des tickets clients dans Réglages > Imprimantes réseau');return false}
-  queueJob({id:rid(),kind:'report',printer:pr.id,printerName:pr.name,at:new Date().toISOString(),where:(kind==='X'?'Rapport X':'Clôture Z n° '+z.no),rep:{kind,...JSON.parse(JSON.stringify(z))},status:'pending'});return true}
-function reportBytes(z,pr){const w=pr.width||42;const sh=cat().shop;const e=escpos();const m=c=>eur(c).replace(/ /g,' ');const r=z.report;
-  e.align(1).size(0x11).bold(1).line(sh.name||'Comptoir').size(0).bold(0);if(sh.siret)e.line('SIRET '+sh.siret);
-  e.line('').raw(29,66,1).size(0x11).bold(1).line(z.kind==='X'?' RAPPORT X ':' CLOTURE Z N° '+z.no+' ').raw(29,66,0).size(0).bold(0);
-  if(z.kind==='X')e.line('Lecture intermédiaire - non clôturée');e.align(0).line('-'.repeat(w));
-  if(z.from)e.line(lr('Du',fmtD(z.from),w));e.line(lr(z.kind==='X'?'Édité le':'Clôturé le',fmtD(z.date),w));if(z.staff)e.line(lr('Par',z.staff,w));e.line('-'.repeat(w));
-  e.bold(1).line(lr('CA TTC',m(r.ttc),w)).bold(0).line(lr('CA HT',m(r.ht),w)).line(lr('TVA',m(r.tva),w));
-  e.line(lr('Tickets',String(r.n),w)).line(lr('Couverts',String(r.covers),w)).line(lr('Panier moyen',m(r.avg||0),w));if(r.covers)e.line(lr('Moyenne par couvert',m(r.perCover||0),w));
-  e.line('-'.repeat(w)).bold(1).line('TVA').bold(0);Object.entries(r.vat||{}).sort((a,b)=>a[0]-b[0]).forEach(([k,v])=>e.line(lr(pct(+k)+' HT '+m(v.ht),'TVA '+m(v.tva),w)));
-  e.line('-'.repeat(w)).bold(1).line('Règlements').bold(0);PAY.forEach(p=>{if(r.pay&&r.pay[p.k])e.line(lr(p.l,m(r.pay[p.k]),w))});
-  e.line('-'.repeat(w));if(r.remises)e.line(lr('Remises',m(r.remises),w));if(r.offerts)e.line(lr('Offerts',m(r.offerts),w));if(r.nAvoirs)e.line(lr('Avoirs ('+r.nAvoirs+')',m(r.avoirs),w));
-  e.bold(1).line('Espèces').bold(0).line(lr('Fond de caisse',m(z.fond||0),w)).line(lr('Attendu',m(z.expected||0),w));
-  if(z.counted!=null)e.line(lr('Compté',m(z.counted),w)).bold(1).line(lr('Écart',(z.ecart>0?'+':'')+m(z.ecart),w)).bold(0);
-  const st=Object.entries(r.staff||{});if(st.length){e.line('-'.repeat(w)).bold(1).line('Par serveur').bold(0);st.sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>e.line(lr(k,m(v),w)))}
-  const pr2=Object.entries(r.prods||{}).sort((a,b)=>b[1].ttc-a[1].ttc);if(pr2.length){e.line('-'.repeat(w)).bold(1).line('Produits vendus').bold(0);pr2.forEach(([k,v])=>e.line(lr(v.qty+' x '+k,m(v.ttc),w)))}
-  return e.line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
 function testBytes(pr){const w=pr.width||42;return escpos().align(1).size(0x11).bold(1).line('TEST').size(0).bold(0).line(pr.name).line(pr.ip+':'+(pr.port||9100)).line(fmtD(new Date())).line('Éèàçù ô € ok').line('-'.repeat(w)).raw(10,10,10).cut().bytes()}
 const toB64=u=>{let x='';for(let i=0;i<u.length;i+=0x8000)x+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(x)};
 async function sendBytes(pr,bytes){
@@ -775,7 +765,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='amt'){e.preventDefault();A.addpay()}
   if(e.key==='Enter'&&(e.target.dataset.stock||e.target.dataset.sess||e.target.id==='lprice'))e.target.blur();
-  if(e.key==='Escape'){if(S.pay&&!S.pay.busy)S.pay=null;else if(S.lineEdit!=null)S.lineEdit=null;else if(S.move)S.move=null;else if(S.staffPick)S.staffPick=false;render()}
+  if(e.key==='Escape'){if(S.fiche)S.fiche=null;else if(S.pay&&!S.pay.busy)S.pay=null;else if(S.lineEdit!=null)S.lineEdit=null;else if(S.move)S.move=null;else if(S.staffPick)S.staffPick=false;render()}
 });
 
 /* ---- boot ---- */
@@ -849,6 +839,7 @@ Object.assign(A,{
 });
 document.addEventListener('change',async e=>{
   const el=e.target;
+  if(el.id==='famt'&&S.fiche){const c=parseEur(el.value);if(c>=0){S.fiche.amount=c;drawModal()}return}
   if(el.dataset.role&&S.sb){const {error}=await S.sb.from('profiles').update({role:el.value}).eq('id',el.dataset.role);toast(error?'Refusé : '+error.message:'Rôle mis à jour');await loadProfiles();rerenderSettings();return}
   if(el.id==='importf'&&el.files&&el.files[0]){try{const j=JSON.parse(await el.files[0].text());if(!j||!Array.isArray(j.docs))throw new Error('fichier non reconnu');
     let n=0;for(const d of j.docs){if(!d.col||!d.id||typeof d.data!=='object')continue;if(!S.isAdmin&&['config','admin'].includes(d.col))continue;await store.doc(d.col+'/'+d.id).set(d.data);n++}
